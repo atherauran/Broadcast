@@ -81,6 +81,7 @@ export default function App() {
   const [live, setLive] = useState(false);
   const [network, setNetwork] = useState(navigator.onLine);
   const [slow, setSlow] = useState(false);
+  const [roomsLoaded, setRoomsLoaded] = useState(false);
   const historyRef = useRef(history);
   const sw = useRegisterSW();
   const userId = session?.user.id;
@@ -118,7 +119,7 @@ export default function App() {
   }), []);
   const refreshRooms = useCallback(async () => {
     const result = await getClassrooms();
-    syncClock(result.server_now); setRooms(result.classrooms);
+    syncClock(result.server_now); setRooms(result.classrooms); setRoomsLoaded(true);
   }, []);
   const refreshFeedback = useCallback(async () => setFeedback(await getFeedback()), []);
   const refreshFiles = useCallback(async (id: string | null = null) => {
@@ -225,7 +226,7 @@ export default function App() {
       const { error } = await supabase!.auth.signOut({ scope: 'local' });
       if (error) throw error;
       localStorage.removeItem(teacherKey);
-      setTeacherName(''); setSignAs(null); setHomeroom(null); setHistory([]); setOverview([]); setBoardDrafts([]); setSchedules([]); setWeekDrafts({}); setBirthdays([]); setBirthdayDrafts({}); setRooms(emptyRooms); setFeedback(null); setFeedbackOpen(null);
+      setTeacherName(''); setSignAs(null); setHomeroom(null); setHistory([]); setOverview([]); setBoardDrafts([]); setSchedules([]); setWeekDrafts({}); setBirthdays([]); setBirthdayDrafts({}); setRooms(emptyRooms); setRoomsLoaded(false); setFeedback(null); setFeedbackOpen(null);
     });
   }
   async function login() {
@@ -381,7 +382,8 @@ export default function App() {
     if (!live) await refreshFeedback();
   }
 
-  const known = configured && !!session && live && network;
+  // Class status is only known once the class list has loaded; before that every room looks unbound.
+  const known = configured && !!session && live && network && roomsLoaded;
   // A normal connect takes a moment; only warn once it is clearly slow, so the page does not jump.
   useEffect(() => {
     if (known || !userId) return;
