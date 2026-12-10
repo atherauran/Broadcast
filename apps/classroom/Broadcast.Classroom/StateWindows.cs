@@ -474,22 +474,47 @@ internal sealed class ScheduleWindow : StateWindow
     private const double HeaderSize = 28, NameSize = 23, TimeSize = 17;
     private static readonly IBrush Ink = new SolidColorBrush(Color.Parse("#1F2937")).ToImmutable();
     private static readonly IBrush Lunch = new SolidColorBrush(Color.Parse("#FDEBC0")).ToImmutable();
+    private readonly ServerClock _clock;
+    private readonly DispatcherTimer _timer;
     private readonly StackPanel _rows = new();
+    private readonly SchedulePointer _pointer = new() { IsHitTestVisible = false };
     private DaySchedule? _today;
     internal StackPanel Rows => _rows;
     internal double RowHeight { get; private set; }
+    internal double? PointerPosition => _pointer.Position;
 
-    public ScheduleWindow()
+    public ScheduleWindow(ServerClock clock)
     {
+        _clock = clock;
         Chromeless(topmost: false);
         Content = new Border
         {
             Width = ColumnWidth, Background = new SolidColorBrush(Color.Parse("#F8FAFC")), BorderBrush = Ink, BorderThickness = new Thickness(3),
-            CornerRadius = new CornerRadius(14), ClipToBounds = true, Child = _rows,
+            CornerRadius = new CornerRadius(14), ClipToBounds = true,
+            Child = new Panel { Children = { _rows, _pointer } },
         };
+        _timer = new DispatcherTimer(TimeSpan.FromSeconds(10), DispatcherPriority.Normal, (_, _) => Tick());
+        Closed += (_, _) => _timer.Stop();
     }
 
-    public void Present(DaySchedule today) { _today = today; Relayout(); }
+    public void Present(DaySchedule today) { _today = today; Relayout(); _timer.Start(); }
+
+    internal void Tick() => _pointer.Update(RowHeight, _today is null ? null : Progress(_today.Lessons, TimeOnly.FromDateTime(_clock.Now.LocalDateTime)));
+
+    // Vertical progress in row units: 0 at the top of lesson 0, 0.5 halfway through it, 1 at its bottom (and during the break before lesson 1).
+    // Null before the first timed lesson starts or after the last timed lesson ends.
+    public static double? Progress(IReadOnlyList<Lesson> lessons, TimeOnly time)
+    {
+        int? prev = null;
+        for (var i = 0; i < lessons.Count; i++)
+        {
+            if (lessons[i] is not { Start: { } start, End: { } end } || end <= start) continue;
+            if (time < start) return prev is { } p ? p + 1 : null;
+            if (time <= end) return i + (time - start).TotalSeconds / (end - start).TotalSeconds;
+            prev = i;
+        }
+        return null;
+    }
 
     // Rows share the height left below the day counts, up to a comfortable maximum; text shrinks only when a name is too wide.
     protected override void Relayout()
@@ -522,6 +547,7 @@ internal sealed class ScheduleWindow : StateWindow
             }
             Add(row, lesson.Rest ? Lunch : null);
         }
+        Tick();
 
         // Each row is centered: a lesson's name with its time beneath it, or the date header.
         void Add(Control content, IBrush? fill) => _rows.Children.Add(new Border
@@ -531,6 +557,43 @@ internal sealed class ScheduleWindow : StateWindow
             BorderBrush = Ink, BorderThickness = new Thickness(0, _rows.Children.Count switch { 0 => 0, 1 => 3, _ => 1.5 }, 0, 0),
             Child = content,
         });
+    }
+
+    // Draws the elapsed left-edge bar and a crisp pointer triangle at the current time's vertical position.
+    private sealed class SchedulePointer : Control
+    {
+        private static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#EA580C")).ToImmutable();
+        private static readonly IPen Outline = new Pen(Brushes.White, 1.5, lineJoin: PenLineJoin.Round).ToImmutable();
+        private double _rowHeight;
+        public double? Position { get; private set; }
+
+        public void Update(double rowHeight, double? position)
+        {
+            if (_rowHeight == rowHeight && Position == position) return;
+            _rowHeight = rowHeight; Position = position;
+            InvalidateVisual();
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            if (Position is not { } pos || _rowHeight <= 0 || Bounds.Height <= _rowHeight) return;
+            var top = _rowHeight;
+            var y = Math.Clamp((1 + pos) * _rowHeight, top, Bounds.Height);
+            var half = Math.Min(8, _rowHeight * 0.3);
+            var tip = half * 1.45;
+            var cy = Math.Clamp(y, top, Bounds.Height - half);
+            var barTop = top + 3;
+            if (y > barTop) context.FillRectangle(Accent, new Rect(0, barTop, 4, y - barTop));
+            var marker = new StreamGeometry();
+            using (var g = marker.Open())
+            {
+                g.BeginFigure(new Point(0, cy - half), true);
+                g.LineTo(new Point(tip, cy));
+                g.LineTo(new Point(0, cy + half));
+                g.EndFigure(true);
+            }
+            context.DrawGeometry(Accent, Outline, marker);
+        }
     }
 }
 
@@ -632,7 +695,7 @@ internal sealed class StateDisplay(ServerClock clock, BroadcastDisplay alerts, I
         _timer = countdowns.Where(i => i.Content.Date is null).MaxBy(i => i.StartsAt);
         Sync(ref _board, boards.Length > 0, NewBoard, w => w.Present(boards, birthdays), WindowLayer.ShowBehindLesson);
         Sync(ref _days, days.Length > 0, () => new DayCountWindow(clock), w => w.Present(days), WindowLayer.ShowBehindLesson);
-        Sync(ref _schedule, today is not null, () => new ScheduleWindow(), w => w.Present(today!), WindowLayer.ShowBehindLesson);
+        Sync(ref _schedule, today is not null, () => new ScheduleWindow(clock), w => w.Present(today!), WindowLayer.ShowBehindLesson);
         ShowCountdown();
         Sync(ref _notes, notes.Length > 0 || birthdays.Count > 0, () => new NotesWindow(), w => w.Present(notes, birthdays, date), WindowLayer.ShowBehindLesson);
         Stack();

@@ -309,7 +309,10 @@ using (var frame = dayWindow.CaptureRenderedFrame()) frame?.Save(Path.Combine(ou
 Console.WriteLine($"PASS days: {dayWindow.Bounds.Width:F0}x{dayWindow.Bounds.Height:F0}, not topmost");
 dayWindow.Dismiss();
 
-var schedule = new ScheduleWindow();
+var scheduleClock = new ServerClock();
+DateTimeOffset AtTime(int hour, int minute) => new(new DateTime(2026, 10, 12, hour, minute, 0, DateTimeKind.Local));
+scheduleClock.Sync(AtTime(8, 50));
+var schedule = new ScheduleWindow(scheduleClock);
 var monday = new DateOnly(2026, 10, 12);
 // The school's bells: four lessons, lunch, then five more; Wednesday's last lesson starts 5 minutes earlier than on any other day.
 string[] bell = ["08:30-09:10", "09:25-10:05", "10:20-11:00", "11:15-11:50", "12:40-13:20", "13:35-14:15", "14:30-15:10", "15:25-16:05", "16:20-17:00"];
@@ -317,8 +320,18 @@ var catalog = new Catalog(new[] { "english", "chinese", "math", "physics", "chem
     .ToDictionary(id => id, id => new Subject(id switch { "english" => "英语 English", "math" => "数学 Math", "physics" => "物理 Physics", "chemistry" => "化学 Chemistry", _ => id }))
     .Append(new("lunch", new Subject("午餐 Lunch", true))).ToDictionary(), [bell, bell, [.. bell[..8], "16:15-16:55"], bell, bell]);
 Lesson[] Lessons(DayOfWeek day, params string[] ids) => DisplayState.Lessons(ids, catalog, day);
-schedule.Present(new DaySchedule(monday, Lessons(DayOfWeek.Monday, "english", "math", "physics", "chemistry", "lunch", "morality", "it", "pe", "club")));
+var mondayLessons = Lessons(DayOfWeek.Monday, "english", "math", "physics", "chemistry", "lunch", "morality", "it", "pe", "club");
+if (ScheduleWindow.Progress(mondayLessons, new TimeOnly(8, 29)) is not null
+    || Math.Abs(ScheduleWindow.Progress(mondayLessons, new TimeOnly(8, 40))!.Value - 0.25) > 0.001
+    || Math.Abs(ScheduleWindow.Progress(mondayLessons, new TimeOnly(8, 50))!.Value - 0.5) > 0.001
+    || Math.Abs(ScheduleWindow.Progress(mondayLessons, new TimeOnly(9, 17))!.Value - 1.0) > 0.001
+    || Math.Abs(ScheduleWindow.Progress(mondayLessons, new TimeOnly(12, 15))!.Value - 4.5) > 0.001
+    || ScheduleWindow.Progress(mondayLessons, new TimeOnly(16, 6)) is not null)
+    throw new Exception("schedule: linear pointer position calculation failed");
+schedule.Present(new DaySchedule(monday, mondayLessons));
 schedule.Show(); Dispatcher.UIThread.RunJobs();
+if (schedule.PointerPosition is not { } ptr || Math.Abs(ptr - 0.5) > 0.02)
+    throw new Exception("schedule: live pointer did not reflect the clock");
 TextBlock Cell(int row, int index) => ((Border)schedule.Rows.Children[row]).Child switch { Viewbox v => (TextBlock)v.Child!, var c => (TextBlock)((StackPanel)c!).Children[index] };
 var lunch = (Border)schedule.Rows.Children[5];
 if (schedule.Topmost || schedule.ShowInTaskbar || schedule.Rows.Children.Count != 10 || Cell(0, 0).Text != "10/12 Monday"
@@ -332,6 +345,13 @@ if (Clock(DayOfWeek.Wednesday) != "8:30-9:10 9:25-10:05 10:20-11:00 11:15-11:50 
 if (!Clock(DayOfWeek.Monday).EndsWith("15:25-16:05 16:20-17:00")) throw new Exception("schedule: other days keep 15-minute breaks: " + Clock(DayOfWeek.Monday));
 if (schedule.RowHeight < 40) throw new Exception("schedule: rows must fill the column readably");
 using (var frame = schedule.CaptureRenderedFrame()) frame?.Save(Path.Combine(output, "schedule.png"));
+scheduleClock.Sync(AtTime(12, 15)); schedule.Tick();
+AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Dispatcher.UIThread.RunJobs();
+using (var frame = schedule.CaptureRenderedFrame()) frame?.Save(Path.Combine(output, "schedule-lunch.png"));
+scheduleClock.Sync(AtTime(9, 17)); schedule.Tick();
+AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Dispatcher.UIThread.RunJobs();
+using (var frame = schedule.CaptureRenderedFrame()) frame?.Save(Path.Combine(output, "schedule-break.png"));
+scheduleClock.Sync(AtTime(8, 50));
 // A long day under tall day counts leaves short rows; each name and time must still fit its row.
 schedule.Present(new DaySchedule(monday, Lessons(DayOfWeek.Monday, "english", "math", "physics", "chemistry", "lunch", "morality", "it", "pe", "club", "art", "history", "biology")));
 schedule.Place(top: 560); Dispatcher.UIThread.RunJobs();
