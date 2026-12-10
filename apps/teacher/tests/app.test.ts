@@ -293,6 +293,20 @@ it('leaves rest rows out of the lesson numbers and the day\'s count, and takes a
   expect(Array.from(host.querySelectorAll<HTMLSelectElement>('.period-select')).map(select => select.value)).toEqual(['english', 'lunch', 'pe', 'pe']);
   expect(numbers()).toEqual(['1', '', '2', '3']);
 });
+it('reorders schedule periods up and down with accessible buttons', async () => {
+  await click('班务'); await click('8-2');
+  await act(async () => Array.from(host.querySelectorAll<HTMLButtonElement>('.day-tabs button')).find(b => b.textContent?.startsWith('周一'))!.click());
+  for (const subject of ['英语 English', '午餐 Lunch', '体育 PE']) await click(subject);
+  const selects = () => Array.from(host.querySelectorAll<HTMLSelectElement>('.period-select')).map(select => select.value);
+  const numbers = () => Array.from(host.querySelectorAll('.period-list .entry-number')).map(number => number.textContent);
+  expect(host.querySelector<HTMLButtonElement>('[aria-label="上移第 1 节"]')!.disabled).toBe(true);
+  expect(host.querySelector<HTMLButtonElement>('[aria-label="下移第 3 节"]')!.disabled).toBe(true);
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="上移第 3 节"]')!.click());
+  expect(selects()).toEqual(['english', 'pe', 'lunch']);
+  expect(numbers()).toEqual(['1', '2', '']);
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="下移第 1 节"]')!.click());
+  expect(selects()).toEqual(['pe', 'english', 'lunch']);
+});
 it('combines birthdays and schedules under class affairs with one class selection and preserved drafts', async () => {
   expect([...host.querySelectorAll('nav[aria-label="主要导航"] button')].map(b => b.textContent?.trim()))
     .toEqual(['发布', '正在显示', '广播历史', '文件传输', '班务']);

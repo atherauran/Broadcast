@@ -128,8 +128,9 @@ h1,h2,p { margin: 0; } h1 { font-size: 20px; letter-spacing: -.6px; font-weight:
 .entry-number { flex: 0 0 24px; text-align: center; color: #5f6c80; font-size: 14px; font-weight: 600; }
 .add-entry { margin-top: 8px; height: 38px; background: #fff; }
 .time-select { display: inline-flex; align-items: center; gap: 4px; color: #5f6c80; font-weight: 600; }
-.time-select select, .period-select { min-height: 38px; padding: 0 30px 0 12px; border: 1px solid #cfd7e4; border-radius: 10px; color: #182236; font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; appearance: none;
+.time-select select, .period-select { min-height: 38px; padding: 0 30px 0 12px; border: 1px solid #cfd7e4; border-radius: 10px; color: #182236; font: inherit; line-height: 36px; font-variant-numeric: tabular-nums; cursor: pointer; -webkit-appearance: none; appearance: none;
   background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%235f6c80' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 4.5 3 3 3-3'/%3E%3C/svg%3E") no-repeat right 10px center; }
+.time-select select::picker-icon, .period-select::picker-icon { display: none; }
 .time-select select:hover, .period-select:hover { border-color: #8aa8dc; }
 .time-select select:focus-visible, .period-select:focus-visible { outline: 3px solid #93b7ff; outline-offset: 2px; }
 .date-field { display: inline-flex; align-items: center; gap: 6px; } .date-box { position: relative; display: inline-block; }
@@ -168,6 +169,7 @@ h1,h2,p { margin: 0; } h1 { font-size: 20px; letter-spacing: -.6px; font-weight:
 .day-tabs button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 9px 4px 8px; border: 1px solid #cfd7e4; border-radius: 10px; background: #fff; color: #344158; font-weight: 600; }
 .day-tabs button small { color: #7b879a; font-size: 12px; font-weight: 500; }
 .period-list { margin-top: 14px; }
+.period-list .entry-row { position: relative; }
 .period-select { flex: 1; min-width: 0; height: 40px; }
 .subject-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid #edf0f5; }
 .subject-grid button { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 10px; border: 1px solid #cfd7e4; border-radius: 10px; background: #fff; color: #344158; font-size: 15px; text-align: left; }

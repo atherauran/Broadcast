@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { DAY_PERIODS, DUTY_LIMIT, SCHOOL_DAYS, clockText, dutyRows, emptyWeek, type Duty, type Schedule, type Subject, type Timetable } from '@/lib/domain';
+import { DAY_PERIODS, DUTY_LIMIT, SCHOOL_DAYS, clockText, dutyRows, emptyWeek, moveEntry, type Duty, type Schedule, type Subject, type Timetable } from '@/lib/domain';
 import { scheduleFromLines } from '@/lib/import';
 import { PhotoImport } from './photo-import';
 
@@ -22,6 +22,8 @@ export function ScheduleEditor({ classroom, schedules, subjects, drafts, setDraf
   const [day, setDay] = useState(thisSchoolDay);
   const [name, setName] = useState('');
   const [rest, setRest] = useState(false);
+  const list = useRef<HTMLOListElement>(null);
+  const swap = useRef<{ from: number; to: number; dy: number } | null>(null);
   const saved = schedules.find(item => item.classroom_id === classroom);
   const savedTable: Timetable = { days: saved?.days ?? emptyWeek(), duties: saved?.duties ?? [] };
   const table = drafts[classroom] ?? savedTable;
@@ -38,6 +40,22 @@ export function ScheduleEditor({ classroom, schedules, subjects, drafts, setDraf
   const numbers = periods.map(id => isRest(id) ? '' : ++lesson);
   const change = (next: Partial<Timetable>) => setDrafts(old => ({ ...old, [classroom]: { ...table, ...next } }));
   const edit = (next: string[]) => change({ days: week.map((list, at) => at === day ? next : list) });
+  function move(from: number, to: number) {
+    const items = list.current?.children;
+    if (items?.[from] && items[to] && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      swap.current = { from, to, dy: items[to].getBoundingClientRect().top - items[from].getBoundingClientRect().top };
+    }
+    edit(moveEntry(periods, from, to));
+  }
+  useLayoutEffect(() => {
+    const pending = swap.current;
+    swap.current = null;
+    const items = list.current?.children;
+    if (!pending || !items?.[pending.from] || !items[pending.to] || !pending.dy) return;
+    const opts = { duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' };
+    items[pending.to].animate?.([{ transform: `translateY(${-pending.dy}px)`, zIndex: 1 }, { transform: 'translateY(0)', zIndex: 1 }], opts);
+    items[pending.from].animate?.([{ transform: `translateY(${pending.dy}px)` }, { transform: 'translateY(0)' }], opts);
+  }, [periods]);
   const editDuty = (index: number, next: Duty) => change({ duties: duties.map((old, at) => at === index ? next : old) });
   // A photographed week replaces all five days of this class's draft.
   function imported(lines: Parameters<typeof scheduleFromLines>[0]) {
@@ -65,14 +83,20 @@ export function ScheduleEditor({ classroom, schedules, subjects, drafts, setDraf
       </div>
       <div className="day-tabs" aria-label="星期">{SCHOOL_DAYS.map((label, at) => <button type="button" key={label} className={at === day ? 'active' : ''}
         aria-pressed={at === day} onClick={() => setDay(at)}>{label}<small>{lessonCount(week[at]) ? `${lessonCount(week[at])} 节` : '空'}</small></button>)}</div>
-      <ol className="entry-list period-list">{periods.map((id, index) => <li key={index} className="entry-row">
+      <ol className="entry-list period-list" ref={list}>{periods.map((id, index) => <li key={index} className="entry-row">
         <span className="entry-number">{numbers[index]}</span>
         <select className="period-select" aria-label={`第 ${index + 1} 节`} value={id}
           onChange={e => edit(periods.map((old, at) => at === index ? e.target.value : old))}>
           {subjects.map(subject => <option key={subject.id} value={subject.id}>{subject.label}</option>)}
         </select>
-        <Button type="button" variant="ghost" className="icon-action" aria-label={`删除第 ${index + 1} 节`}
-          onClick={() => edit(periods.filter((_, at) => at !== index))}><X size={18} /></Button>
+        <span className="entry-actions">
+          <Button type="button" variant="ghost" className="icon-action" aria-label={`上移第 ${index + 1} 节`} disabled={index === 0}
+            onClick={() => move(index, index - 1)}><ArrowUp size={18} /></Button>
+          <Button type="button" variant="ghost" className="icon-action" aria-label={`下移第 ${index + 1} 节`} disabled={index === periods.length - 1}
+            onClick={() => move(index, index + 1)}><ArrowDown size={18} /></Button>
+          <Button type="button" variant="ghost" className="icon-action" aria-label={`删除第 ${index + 1} 节`}
+            onClick={() => edit(periods.filter((_, at) => at !== index))}><X size={18} /></Button>
+        </span>
       </li>)}</ol>
       <div className="subject-grid">{subjects.map(subject => <div key={subject.id} className="subject-item">
         <button type="button" className={subject.rest ? 'lunch' : ''} disabled={periods.length >= DAY_PERIODS} onClick={() => edit([...periods, subject.id])}><Plus size={15} />{subject.label}</button>
