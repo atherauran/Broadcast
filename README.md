@@ -29,6 +29,28 @@ Supabase provides auth, Postgres, Realtime and storage. Speech is synthesized on
 - **Bazaar statistics**: a live ranking window with an append-only ledger and corrections.
 - **Teacher feedback**: teachers submit requests and bugs in the app, and the maintainer replies there.
 
+## Usage report
+
+Generate a tall PNG from Supabase with weekly trends, classroom and teacher activity, delivery reliability, feature counts, and a send-time heatmap. The report excludes the Test classroom.
+
+Install the existing renderer dependency with `npm --prefix apps/teacher ci`. In an ignored `.env.usage-report` file at the repository root, set `SUPABASE_URL` and `SUPABASE_SECRET_KEY` using your [project's server-side API key](https://supabase.com/docs/guides/getting-started/api-keys). A legacy key can be set as `SUPABASE_SERVICE_ROLE_KEY` instead. Keep that key in the local report environment.
+
+```bash
+# Last complete calendar month
+node --env-file=.env.usage-report scripts/usage-report.mjs
+
+# Simplified Chinese
+node --env-file=.env.usage-report scripts/usage-report.mjs --lang zh-CN
+
+# Custom dates and a PNG without teacher names
+node --env-file=.env.usage-report scripts/usage-report.mjs \
+  --from 2026-09-01 --to 2026-11-30 --hide-teachers --output artifacts/fall-usage.png
+```
+
+Dates are inclusive in Asia/Shanghai time. Weekly charts group seven days at a time starting on the first report date. The heatmap covers 07:00–18:00 local time. The default output is `artifacts/usage-report-<from>_<to>.png`, with `-zh-CN` added for Simplified Chinese.
+
+One broadcast produces one delivery per included classroom. A sticky note counts once per classroom when it is added, including notes that are scheduled, expired, or later removed. Teacher activity follows the signature stored with each broadcast or note and combines known homeroom aliases. A display or audio playback is confirmed when the classroom app has recorded its receipt.
+
 ## Development
 
 Requires Node.js 24, .NET SDK 10 and Deno 2.
