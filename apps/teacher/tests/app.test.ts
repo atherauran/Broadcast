@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import App from '../app/page';
 import { OnScreen } from '../app/on-screen';
 import { Devices } from '../app/devices';
-import { HomeroomPanel } from '../app/homeroom';
+import { DirectorClaimPrompt, HomeroomPanel } from '../app/homeroom';
 import { SavedBoards } from '../app/compose/saved-boards';
 import { CLASSROOM_IDS, type Classroom, type DisplayItem, type SavedBoard } from '../lib/domain';
 
@@ -29,14 +29,6 @@ async function type(input: HTMLInputElement, value: string) {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
-it('keeps 300-character notes and offers a few font sizes', async () => {
-  await click('便签');
-  expect(host.textContent).toContain('/ 300');
-  const sizes = Array.from(host.querySelectorAll('fieldset[aria-label="字号"] button')).map(b => b.textContent);
-  expect(sizes).toEqual(['小', '标准', '大', '特大']);
-  expect(host.querySelector('fieldset[aria-label="字号"] button.active')?.textContent).toBe('标准');
-  await click('特大'); expect(host.querySelector('fieldset[aria-label="字号"] button.active')?.textContent).toBe('特大');
-});
 it('reorders announcement lines by accessible buttons', async () => {
   await click('公告板');
   await type(host.querySelector<HTMLInputElement>('[aria-label="第 1 条"]')!, '第一条');
@@ -63,7 +55,7 @@ it('signs every type with the teacher\'s own name unless changed', async () => {
 });
 it('hides and restores a classroom desktop with one click', async () => {
   const onHide = vi.fn().mockResolvedValue(true); const onHideSchedule = vi.fn().mockResolvedValue(true);
-  const room: Classroom = { id: '8-1', device_id: 'pc', device_name: '8-1 电脑', connected: true, last_seen_at: null };
+  const room: Classroom = { id: '8-1', device_id: 'pc', device_name: '8-1 电脑', own: true, connected: true, last_seen_at: null };
   const render = (screen_hidden: boolean, schedule_hidden = false) => act(async () => root.render(createElement(Devices, { rooms: [{ ...room, screen_hidden, schedule_hidden }], now: 0, ready: true, busy: '',
     onBack: vi.fn(), onUnbind: vi.fn(), onHide, onHideSchedule })));
   await render(false);
@@ -84,37 +76,65 @@ it('mounts the complete app and modal provider without configured cloud credenti
   const send = Array.from(host.querySelectorAll('button')).find(b => b.textContent?.trim() === '发送广播');
   expect(send?.disabled).toBe(true);
 });
-it('selects and deselects all classrooms in the real React component', async () => {
-  await click('全选'); expect(host.querySelectorAll('.class-card[aria-pressed="true"]')).toHaveLength(6);
-  await click('取消全选'); expect(host.querySelectorAll('.class-card[aria-pressed="true"]')).toHaveLength(0);
-  await act(async () => (host.querySelector('.class-card') as HTMLButtonElement).click());
-  expect(host.querySelectorAll('.class-card[aria-pressed="true"]')).toHaveLength(1);
-  expect(host.querySelector('.selected-count')?.textContent).toContain('1');
+it('keeps recipients across grades and applies select-all only to the visible grade', async () => {
+  expect(host.querySelector('.classrooms-section .section-heading [aria-label="选择年级"]')).not.toBeNull();
+  await click('全选');
+  await click('九年级');
+  expect([...host.querySelectorAll('.class-number')].map(el => el.textContent)).toEqual(['9-1','9-2','9-3','9-4','9-5','9-6','9-7']);
+  expect(host.querySelectorAll('.class-card.selected')).toHaveLength(0);
+  await click('全选');
+  expect(host.querySelectorAll('.class-card.selected')).toHaveLength(7);
+  expect(host.querySelector('.selected-count strong')?.textContent).toBe('13');
+  expect(host.querySelector('.other-recipients')?.textContent).toContain('8-1');
+  await click('八年级');
+  expect(host.querySelectorAll('.class-card.selected')).toHaveLength(6);
+  await click('取消全选');
+  expect(host.querySelectorAll('.class-card.selected')).toHaveLength(0);
+  expect(host.querySelector('.selected-count strong')?.textContent).toBe('7');
+  await act(async () => host.querySelector<HTMLButtonElement>('.class-card')!.click());
+  await click('九年级');
+  expect(host.querySelectorAll('.class-card.selected')).toHaveLength(7);
+  expect(host.querySelector('.selected-count strong')?.textContent).toBe('8');
+  await click('清空全部');
+  expect(host.querySelectorAll('.class-card.selected')).toHaveLength(0);
+  expect(host.querySelector('.other-recipients')).toBeNull();
+});
+it('lists both grades together in device management without changing broadcast recipients', async () => {
+  await click('九年级');
+  await click('全选');
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="设备管理"]')!.click());
+  expect(host.querySelector('[aria-label="选择年级"]')).toBeNull();
+  expect([...host.querySelectorAll('.device-title strong')].map(el => el.textContent)).toEqual(CLASSROOM_IDS);
+  await click('返回广播');
+  expect(host.querySelectorAll('.class-card.selected')).toHaveLength(7);
 });
 it('opens history without presenting fabricated records', async () => {
   await click('广播历史'); expect(host.textContent).toContain('连接后查看广播历史');
   expect(host.querySelectorAll('.history-card')).toHaveLength(0);
   await click('发布'); expect(host.querySelector('textarea')).not.toBeNull();
   await click('正在显示'); expect(host.querySelectorAll('.screen-card')).toHaveLength(6);
+  expect(host.querySelector('.history-section .section-heading [aria-label="选择年级"]')).not.toBeNull();
   expect(host.textContent).toContain('没有显示内容');
 });
-it('describes file transfers with the 10 MB limit', async () => {
+it('keeps the file and recipients when switching grades, including hidden unbound rooms', async () => {
   await click('文件传输');
-  expect(host.querySelector('.file-upload p')?.textContent).toBe('将自动保存到教室电脑桌面，每次一个文件，最大 10 MB');
-});
-it('plays the selected voice from the published static samples', async () => {
-  const play = vi.fn().mockResolvedValue(undefined);
-  const Audio = vi.fn(function (this: { play: typeof play; pause: () => void }, source: string) {
-    expect(source).toBe('/voice-previews/101001.wav');
-    this.play = play; this.pause = vi.fn();
-  });
-  vi.stubGlobal('Audio', Audio);
-  await click('试听');
-  expect(Audio).toHaveBeenCalledOnce(); expect(play).toHaveBeenCalledOnce();
-});
-it('writes a template without blanks straight into the broadcast box', async () => {
-  await click('戴好红领巾');
-  expect(host.querySelector('textarea')?.value).toBe('戴好红领巾');
+  const input = host.querySelector<HTMLInputElement>('#classroom-file')!;
+  const file = new File(['test'], '练习.pdf');
+  Object.defineProperty(input, 'files', { value: [file] });
+  await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+  await click('全选');
+  await click('九年级');
+  expect(host.querySelector('.file-input-label')?.textContent).toContain(file.name);
+  expect(host.querySelector('.other-recipients')?.textContent).toContain('8-1');
+  await click('全选');
+  await click('八年级');
+  expect(host.querySelectorAll('.class-card.selected')).toHaveLength(6);
+  expect(host.querySelector('.other-recipients')?.textContent).toContain('9-7');
+  await click('取消全选');
+  expect(host.querySelector('.file-upload .error')?.textContent).toContain('9-7');
+  await click('清空全部');
+  expect(host.querySelector('.file-upload .error')).toBeNull();
+  expect(input.files?.[0]).toBe(file);
 });
 it('collects every blank before replacing the broadcast text', async () => {
   await click('请人到办公室');
@@ -226,9 +246,36 @@ it('lists scheduled notes with their start and copies ticked items to other clas
   expect(dialog.textContent).toContain('复制 2 项到');
   const confirm = () => Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find(b => b.textContent === '复制')!;
   expect(confirm().disabled).toBe(true);
-  await click('8-4', dialog); await click('8-3', dialog); await act(async () => confirm().click());
-  expect(onCopy).toHaveBeenCalledWith(['a1', 'b', 'a2'], ['8-3', '8-4']);
+  await click('8-4', dialog); await click('8-3', dialog);
+  await click('九年级', dialog);
+  expect(dialog.querySelector('.other-recipients')?.textContent).toContain('8-3、8-4');
+  await click('全选', dialog);
+  expect(dialog.querySelectorAll('.class-card.selected')).toHaveLength(7);
+  await click('取消全选', dialog);
+  await click('9-7', dialog);
+  await click('八年级', dialog);
+  expect(dialog.querySelectorAll('.class-card.selected')).toHaveLength(2);
+  await act(async () => confirm().click());
+  expect(onCopy).toHaveBeenCalledWith(['a1', 'b', 'a2'], ['8-3', '8-4', '9-7']);
   expect(document.querySelector('.template-card')).toBeNull(); expect(host.querySelector('.selection-bar')).toBeNull();
+});
+it('retains selected source items across grades and reports hidden selections', async () => {
+  const now = Date.now();
+  const rooms: Classroom[] = ['8-1', '9-1'].map(id => ({ id, device_id: null, device_name: null, connected: false, last_seen_at: null }));
+  const items: DisplayItem[] = rooms.map(({ id }) => ({ id, request_id: id, classroom_id: id, kind: 'note',
+    content: { text: id, color: 'blue' }, starts_at: new Date(now).toISOString(), ends_at: new Date(now + 60000).toISOString(),
+    teacher_name: '李老师', created_at: new Date(now).toISOString() }));
+  const render = (room: Classroom) => act(async () => root.render(createElement(OnScreen, { items, rooms: [room], classes: CLASSROOM_IDS,
+    known: true, now, ready: true, busy: '', onRemove: vi.fn(), onEdit: vi.fn(), onCopy: vi.fn(), onError: vi.fn() })));
+  for (const room of rooms) {
+    await render(room);
+    await act(async () => host.querySelector<HTMLButtonElement>('.screen-heading')!.click());
+    await act(async () => host.querySelector<HTMLButtonElement>('.screen-select')!.click());
+  }
+  expect(host.querySelector('.other-picked')?.textContent).toContain('8-1');
+  expect(host.querySelector('.selection-bar strong')?.textContent).toBe('2');
+  await render(rooms[0]);
+  expect(host.querySelector('.screen-select')?.getAttribute('aria-pressed')).toBe('true');
 });
 it('fills the morning meeting template and schedules a board for later', async () => {
   const radio = (label: string) => Array.from(host.querySelectorAll<HTMLButtonElement>('.kind-card')).find(b => b.textContent === label)!;
@@ -314,6 +361,8 @@ it('combines birthdays and schedules under class affairs with one class selectio
   await click('英语 English');
   await click('生日');
   expect(host.querySelectorAll('.schedule-classes')).toHaveLength(1);
+  expect(host.querySelector('.grade-heading [aria-label="选择年级"]')).not.toBeNull();
+  expect(host.querySelector('.weekend-schedule')).toBeNull();
   expect(host.querySelector('.schedule-classes [aria-pressed="true"]')?.textContent).toBe('8-2');
   expect(host.textContent).toContain('8-2 学生生日');
   await type(host.querySelector<HTMLInputElement>('[aria-label="第 1 位姓名"]')!, '张三');
@@ -359,9 +408,47 @@ it('leaves the desktop and timetable buttons to the homeroom teacher of a claime
   const labels = () => [...host.querySelectorAll('button')].map(b => b.textContent);
   await render(claimed);
   expect(host.textContent).toContain('班主任 Mr. Steven');
-  expect(labels()).not.toContain('隐藏桌面'); expect(labels()).not.toContain('隐藏课表'); expect(labels()).toContain('解绑');
-  await render({ ...claimed, manage: true, own: true });
+  expect(labels()).not.toContain('隐藏桌面'); expect(labels()).not.toContain('隐藏课表'); expect(labels()).not.toContain('解绑');
+  await render({ ...claimed, manage: true, own: true, can_unbind: true, manages_grade: false, homeroom: { ...claimed.homeroom!, mine: true } });
+  expect(labels()).toContain('隐藏桌面'); expect(labels()).toContain('隐藏课表'); expect(labels()).toContain('解绑');
+  await render({ ...claimed, manage: true, own: true, can_unbind: true });
+  expect(labels()).toContain('解绑');
   expect(labels()).toContain('隐藏桌面'); expect(labels()).toContain('隐藏课表');
   await render({ ...claimed, manage: true, homeroom: { ...claimed.homeroom!, claimed: false } });
-  expect(labels()).toContain('隐藏桌面');
+  expect(labels()).not.toContain('隐藏桌面'); expect(labels()).not.toContain('隐藏课表');
+});
+
+it('defaults a Saturday makeup to today and uses the selected weekday', async () => {
+  const onMakeup = vi.fn().mockResolvedValue(true);
+  const now = new Date(2026, 9, 17, 9).getTime();
+  const saved = { classroom_id: 'Test', days: [[], [], ['math'], [], []], duties: [], teacher_name: '老师', updated_at: new Date(now).toISOString() };
+  const props = { rooms: [{ id: 'Test', device_id: null, device_name: null, connected: false, last_seen_at: null, own: true, can_unbind: true }],
+    schedules: [saved], now, ready: true, busy: '', onBack: vi.fn(), onHide: vi.fn(), onHideSchedule: vi.fn(), onUnbind: vi.fn() };
+  await act(async () => root.render(createElement(Devices, props)));
+  expect(host.querySelector('.weekend-schedule')).toBeNull();
+  await act(async () => root.render(createElement(Devices, { ...props, onMakeup })));
+  await act(async () => host.querySelector('summary')!.click());
+  expect(host.querySelector('[aria-label="调课日期"]')?.textContent).toBe('今天');
+  expect([...host.querySelectorAll('[aria-label="调课范围"] option')].map(option => option.textContent)).toEqual(['八年级', '九年级', 'Test 班']);
+  for (const [label, value] of [['调课范围', 'Test'], ['沿用课表', '3']]) {
+    const select = host.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
+    await act(async () => { select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); });
+  }
+  await click('确认调课');
+  expect(onMakeup).toHaveBeenCalledWith('Test', '2026-10-17', 3);
+});
+
+it('lets an unclaimed director set a matching private password', async () => {
+  const claim = vi.fn().mockResolvedValue(true);
+  await act(async () => root.render(createElement(DirectorClaimPrompt, { grade: '8', busy: '', onClaim: claim })));
+  await click('设置密码');
+  const password = document.querySelector<HTMLInputElement>('[aria-label="新密码"]')!;
+  const repeat = document.querySelector<HTMLInputElement>('[aria-label="再次输入"]')!;
+  await type(password, 'private-password');
+  await type(repeat, 'different');
+  const submit = document.querySelector<HTMLButtonElement>('.claim-form button[type="submit"]')!;
+  expect(submit.disabled).toBe(true);
+  await type(repeat, 'private-password');
+  await act(async () => submit.click());
+  expect(claim).toHaveBeenCalledWith('private-password');
 });

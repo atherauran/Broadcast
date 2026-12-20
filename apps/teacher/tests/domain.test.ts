@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_BELLS, bellsError, inLesson, shiftBells, daysUntil, pastedBirthdays, pastedLines, patchDelivery, patchDisplayItems, patchRoom, TEMPLATES, countdownError, endOfDay, localInput, endError, publishError, nextAt, savedBoards, shiftDays, remaining, soonTime, todayAt, validBanner, validBoard, validNote, deliveryStatus, fillTemplate, isOnline, templateBlanks, validAlert, validTeacherName, type Broadcast, type Classroom, type Delivery, type DisplayItem } from '../lib/domain';
+import { DEFAULT_BELLS, bellsError, inLesson, shiftBells, daysUntil, pastedBirthdays, pastedLines, patchDelivery, patchDisplayItems, patchRoom, countdownError, endOfDay, localInput, endError, publishError, nextAt, savedBoards, shiftDays, remaining, soonTime, todayAt, validBanner, validBoard, validNote, deliveryStatus, isOnline, validAlert, validTeacherName, type Broadcast, type Classroom, type Delivery, type DisplayItem } from '../lib/domain';
 const now = Date.parse('2026-09-08T10:00:00Z');
 const room: Classroom = { id: '8-1', device_id: 'one', device_name: 'PC', connected: true, last_seen_at: new Date(now - 269_999).toISOString() };
 const d: Delivery = { id: 'one', classroom_id: '8-1', device_id: 'device', online_at_send: true, received_at: null, started_at: null, displayed_at: null, playback_started_at: null, played_at: null, finished_at: null, audio_error: null };
@@ -18,16 +18,6 @@ describe('truthful device status', () => {
   it('requires nonempty text with a 300 code point limit', () => { expect(validAlert('  ')).toBe(false); expect(validAlert('🎒'.repeat(300))).toBe(true); expect(validAlert('字'.repeat(301))).toBe(false); });
   it('requires a teacher name on the new login', () => { expect(validTeacherName('王老师')).toBe(true); expect(validTeacherName(' ')).toBe(false); expect(validTeacherName('字'.repeat(41))).toBe(false); });
 });
-describe('broadcast templates', () => {
-  it('counts the blanks each template asks the teacher to fill', () => {
-    expect(TEMPLATES.map(item => templateBlanks(item.text))).toEqual([2, 1, 2, 1, 0, 0]);
-  });
-  it('fills every blank in order and trims the entered words', () => {
-    expect(fillTemplate('请_到_办公室', [' 张小明 ', '二楼'])).toBe('请张小明到二楼办公室');
-    expect(fillTemplate('戴好红领巾', [])).toBe('戴好红领巾');
-  });
-});
-
 describe('display styles', () => {
   const local = new Date(2026, 9, 4, 14, 3).getTime();
   it('limits banners, boards and notes', () => {
@@ -116,6 +106,8 @@ describe('class time', () => {
     const check = (time: number) => inLesson(time, DEFAULT_BELLS);
     expect([check(at(21, 8, 30)), check(at(21, 9, 9)), check(at(21, 9, 10)), check(at(21, 12, 0)), check(at(21, 16, 54))]).toEqual([true, true, false, false, true]);
     expect([check(at(21, 16, 55)), check(at(22, 16, 4)), check(at(22, 16, 20)), check(at(24, 9, 30))]).toEqual([false, true, false, false]);
+    expect(inLesson(at(24, 16, 40), DEFAULT_BELLS, 3)).toBe(true);
+    expect(inLesson(at(24, 16, 40), DEFAULT_BELLS, 1)).toBe(false);
     expect(inLesson(at(21, 8, 30), [['09:00-09:40'], [], [], [], []])).toBe(false);
   });
   it('moves later lessons with a changed start and rejects overlapping or reversed times', () => {

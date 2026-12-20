@@ -18,7 +18,6 @@ public sealed class App : Application
     private TencentSpeechSynthesizer? _speech;
     private SetupWindow? _settings;
     private TrayIcon? _tray;
-    private BazaarDisplay? _bazaar;
     private CancellationTokenSource? _receiverLife;
     private Task? _receiverTask;
     private readonly CancellationTokenSource _appLife = new();
@@ -32,9 +31,8 @@ public sealed class App : Application
             try { _config = LocalState.Config(); } catch (Exception e) { LocalState.Log(e); }
             var menu = new NativeMenu();
             var setup = new NativeMenuItem("教室设置"); setup.Click += (_, _) => ShowSettings();
-            var bazaar = new NativeMenuItem("义卖实时统计"); bazaar.Click += (_, _) => _bazaar?.Show();
             var exit = new NativeMenuItem("退出广播"); exit.Click += (_, _) => ShowSettings(true);
-            menu.Add(bazaar); menu.Add(setup); menu.Add(new NativeMenuItemSeparator()); menu.Add(exit);
+            menu.Add(setup); menu.Add(new NativeMenuItemSeparator()); menu.Add(exit);
             _tray = new TrayIcon { ToolTipText = "校园广播 · 尚未绑定", Menu = menu,
                 Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://Broadcast.Classroom/Assets/icon.png"))) };
             _tray.Clicked += (_, _) => ShowSettings(); TrayIcon.SetIcons(this, [_tray]);
@@ -60,7 +58,6 @@ public sealed class App : Application
         _settings = new SetupWindow(_config, _backend?.Device, exitOnly, notice);
         _settings.Closed += (_, _) => { _settings = null; if (!_config.IsConfigured && _backend is null) _desktop.Shutdown(); };
         _settings.Bound += result => Dispatcher.UIThread.Post(async () => await TransitionAsync(() => StartAsync(result.Credential)));
-        _settings.Unbound += () => Dispatcher.UIThread.Post(async () => await TransitionAsync(async () => { await StopAsync(); ShowSettings(notice: "已解除绑定，可重新选择班级。"); }));
         _settings.ExitAuthorized += () => Dispatcher.UIThread.Post(async () => await TransitionAsync(async () => { await StopAsync(); _desktop.Shutdown(); }));
         _settings.Show(); _settings.Activate();
     }
@@ -92,16 +89,10 @@ public sealed class App : Application
         var files = new FileTransferReceiver(_backend, outbox, clock, Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
             Path.Combine(LocalState.Folder, "files-" + device.Id));
         _receiverLife = CancellationTokenSource.CreateLinkedTokenSource(_appLife.Token);
-        var bazaar = new BazaarSync(_backend);
-        var bazaarDisplay = new BazaarDisplay(bazaar, _receiverLife.Token);
-        _bazaar = bazaarDisplay;
-        bazaar.Changed += state => Dispatcher.UIThread.Post(() => bazaarDisplay.Apply(state));
-        bazaar.Error += _ => Dispatcher.UIThread.Post(bazaarDisplay.SyncFailed);
-        var receiver = new ReceiverService(_backend, queue, outbox, clock, display, files, bazaar);
+        var receiver = new ReceiverService(_backend, queue, outbox, clock, display, files, ScreenCapture.Jpeg);
         receiver.StatusChanged += state => Dispatcher.UIThread.Post(() =>
         {
             if (_tray is not null) _tray.ToolTipText = "校园广播 · " + state;
-            bazaarDisplay.SetStatus(state);
         });
         receiver.Error += LocalState.Log;
         receiver.BindingRevoked += () => Dispatcher.UIThread.Post(async () => await TransitionAsync(async () =>
@@ -117,7 +108,6 @@ public sealed class App : Application
             try { await _receiverTask; } catch (OperationCanceledException) { } catch (Exception e) { LocalState.Log(e); }
         }
         _receiverLife?.Dispose(); _receiverLife = null; _receiverTask = null;
-        _bazaar?.Dispose(); _bazaar = null;
         _speech?.Dispose(); _speech = null;
         _backend?.Dispose(); _backend = null;
         if (_tray is not null) _tray.ToolTipText = "校园广播 · 尚未绑定";

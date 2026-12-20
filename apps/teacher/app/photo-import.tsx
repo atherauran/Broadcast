@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { Camera } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { loadOcr, readImage, type OcrLine } from '@/lib/ocr';
+import type { OcrLine } from '@/lib/ocr';
+import { recognizePhoto } from '@/lib/photo-recognition';
 
 // Reads a photo on this device; nothing is uploaded. The result only fills the editor, so the teacher checks it before saving.
 export function PhotoImport({ disabled, onLines, onError }: { disabled: boolean; onLines: (lines: OcrLine[]) => void; onError: (message: string) => void }) {
@@ -11,9 +12,7 @@ export function PhotoImport({ disabled, onLines, onError }: { disabled: boolean;
     onError('');
     try {
       setState('loading');
-      const read = await loadOcr();
-      setState('reading');
-      onLines(await read(await readImage(file)));
+      onLines(await recognizePhoto(file, () => setState('reading')));
     } catch (e) { onError(e instanceof Error ? e.message : '识别失败'); }
     finally { setState(''); if (input.current) input.current.value = ''; }
   }

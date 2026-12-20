@@ -79,14 +79,14 @@ function dayLabel(value: string, now: number): string {
 }
 
 // A "YYYY-MM-DD" picked from a calendar that opens below the button, limited to min up to END_DAYS from today.
-export function DatePick({ value, label, now, min, onChange }: { value: string; label: string; now: number; min: string; onChange: (date: string) => void }) {
+export function DatePick({ value, label, now, min, onChange, weekendsOnly }: { weekendsOnly?: boolean; value: string; label: string; now: number; min: string; onChange: (date: string) => void }) {
   const [open, setOpen] = useState(false);
   const last = new Date(now); last.setDate(last.getDate() + END_DAYS);
   return <Popover open={open} onOpenChange={setOpen}>
     <PopoverTrigger className="date-pick" aria-label={label}><CalendarDays size={17} />{dayLabel(value, now)}</PopoverTrigger>
     <PopoverContent className="date-popover" align="start">
       <Calendar mode="single" locale={zhCN} formatters={{ formatCaption: d => `${d.getFullYear()}年${d.getMonth() + 1}月` }} required selected={asDate(value)} defaultMonth={asDate(value)} startMonth={asDate(min)} endMonth={last}
-        disabled={[{ before: asDate(min) }, { after: last }]} onSelect={date => { onChange(localDate(date.getTime())); setOpen(false); }} />
+        disabled={[{ before: asDate(min) }, { after: last }, ...(weekendsOnly ? [{ dayOfWeek: [1, 2, 3, 4, 5] }] : [])]} onSelect={date => { onChange(localDate(date.getTime())); setOpen(false); }} />
     </PopoverContent>
   </Popover>;
 }

@@ -14,6 +14,13 @@ export async function claimHomeroom(classroom: string, password: string) {
   const { error: sessionError } = await supabase.auth.setSession(data.session);
   if (sessionError) throw sessionError;
 }
+export async function claimDirector(grade: string, password: string) {
+  if (!supabase) throw new Error('广播服务尚未配置');
+  const { data, error } = await supabase.functions.invoke('broadcast-api', { body: { action: 'claim-director', grade, password } });
+  if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error || error.message);
+  const { error: sessionError } = await supabase.auth.setSession(data.session);
+  if (sessionError) throw sessionError;
+}
 export async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   if (!supabase) throw new Error('广播服务尚未配置');
   const { data, error } = await supabase.rpc(name, args);
@@ -44,7 +51,8 @@ export async function sendFile(file: File, classrooms: string[], teacher: string
 }
 export async function getSchedules(): Promise<Schedule[]> {
   if (!supabase) throw new Error('广播服务尚未配置');
-  const { data, error } = await supabase.from('schedules').select('classroom_id, days, duties, teacher_name, updated_at');
+  // Older servers omit makeup_days. Selecting it explicitly would also break the regular timetable.
+  const { data, error } = await supabase.from('schedules').select('*');
   if (error) throw new Error(error.message);
   return data;
 }

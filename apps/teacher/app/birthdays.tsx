@@ -42,8 +42,13 @@ export function BirthdayEditor({ classroom, lists, drafts, setDrafts, now, ready
     edit(next.slice(0, BIRTHDAY_LIMIT));
   }
   async function save() {
-    if (await onSave(classroom, named))
-      setDrafts(old => { const rest = { ...old }; delete rest[classroom]; return rest; });
+    const submitted = drafts[classroom];
+    if (await onSave(classroom, named)) setDrafts(old => {
+      if (old[classroom] !== submitted) return old;
+      const next = { ...old };
+      delete next[classroom];
+      return next;
+    });
   }
 
   return <section className="section composer">

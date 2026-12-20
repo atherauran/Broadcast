@@ -1,4 +1,4 @@
-export const CLASSROOM_IDS = ['8-1', '8-2', '8-3', '8-4', '8-5', '8-6'];
+export const CLASSROOM_IDS = ['8-1', '8-2', '8-3', '8-4', '8-5', '8-6', '9-1', '9-2', '9-3', '9-4', '9-5', '9-6', '9-7'];
 // A class for the maintainer's test PC, hidden from every other account.
 export const TEST_CLASSROOM = 'Test';
 export type Emotion = 'normal' | 'happy' | 'sad' | 'angry' | 'warning';
@@ -28,13 +28,18 @@ export const TEMPLATES: { label: string; text: string }[] = [
 export const BOARD_TEMPLATES = [{ label: '晨会通知', title: '晨会通知', end: '08:30' }];
 export interface Classroom {
   id: string; device_id: string | null; device_name: string | null;
-  last_seen_at: string | null; connected: boolean; screen_hidden?: boolean; schedule_hidden?: boolean;
+  last_seen_at: string | null; connected: boolean; preview_enabled?: boolean; screen_hidden?: boolean; schedule_hidden?: boolean;
   // manage: may clear the screen and edit class data; own: this class's homeroom account (or the maintainer).
+  can_unbind?: boolean; manages_grade?: boolean; grade_from?: string | null; grade_until?: string | null;
   mute_from?: string | null; mute_until?: string | null; manage?: boolean; own?: boolean;
   homeroom?: { teacher_name: string; claimed: boolean; mine: boolean } | null;
 }
 // Whether the class's homeroom teacher has paused broadcasts at this time.
 export const muted = (room: Classroom, now: number) => !!room.mute_from && !!room.mute_until && Date.parse(room.mute_from) <= now && now < Date.parse(room.mute_until);
+export function broadcastPaused(room: Classroom, now: number) {
+  return (!room.own && muted(room, now)) || (!room.manages_grade && !!room.grade_from && !!room.grade_until
+    && Date.parse(room.grade_from) <= now && now < Date.parse(room.grade_until));
+}
 export interface Delivery {
   id: string; classroom_id: string; device_id: string | null; online_at_send: boolean;
   received_at: string | null; started_at: string | null; displayed_at: string | null;
@@ -283,10 +288,11 @@ export interface Duty { task: string; days: string[] }
 export const DUTY_LIMIT = 8;
 // What the 课表/值日 tab edits for one class.
 export type Timetable = { days: Week; duties: Duty[] };
-export interface Schedule { classroom_id: string; days: Week; duties: Duty[]; teacher_name: string; updated_at: string }
+export interface Schedule { makeup_days?: Record<string, number>; classroom_id: string; days: Week; duties: Duty[]; teacher_name: string; updated_at: string }
 export function patchSchedule(schedules: Schedule[], row: Schedule): Schedule[] {
   const { classroom_id, days, duties, teacher_name, updated_at } = row;
-  return [...schedules.filter(item => item.classroom_id !== classroom_id), { classroom_id, days, duties, teacher_name, updated_at }];
+  const makeup_days = row.makeup_days ?? schedules.find(item => item.classroom_id === classroom_id)?.makeup_days;
+  return [...schedules.filter(item => item.classroom_id !== classroom_id), { classroom_id, days, duties, teacher_name, updated_at, makeup_days }];
 }
 // The grade's lesson times: for Monday to Friday, "HH:mm-HH:mm" of lesson 1, 2, 3 and so on. Rest rows are not counted.
 export type Bells = string[][];
@@ -294,10 +300,10 @@ const LESSONS = ['08:30-09:10', '09:25-10:05', '10:20-11:00', '11:15-11:50', '12
 // Before the server's bells arrive: eight lessons a day, and on Wednesday a ninth after a 10-minute break.
 export const DEFAULT_BELLS: Bells = [1, 2, 3, 4, 5].map(day => day === 3 ? [...LESSONS, '16:15-16:55'] : [...LESSONS]);
 export const BELL_LIMIT = 12;
-export function inLesson(now: number, bells: Bells): boolean {
+export function inLesson(now: number, bells: Bells, weekday = new Date(now).getDay()): boolean {
   const date = new Date(now);
   const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  return date.getDay() >= 1 && date.getDay() <= 5 && (bells[date.getDay() - 1] ?? []).some(range => time >= range.slice(0, 5) && time < range.slice(6));
+  return weekday >= 1 && weekday <= 5 && (bells[weekday - 1] ?? []).some(range => time >= range.slice(0, 5) && time < range.slice(6));
 }
 // A bell day is valid when each lesson ends after it starts and the next starts no earlier.
 export const bellsError = (bells: Bells): boolean => bells.some(day => day.some((range, at) => range.slice(0, 5) >= range.slice(6) || (at > 0 && range.slice(0, 5) < day[at - 1].slice(6))));

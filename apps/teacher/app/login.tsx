@@ -11,7 +11,7 @@ export function Login({ name, setName, password, setPassword, error, busy, netwo
     <div className="brand-icon"><Radio size={27} /></div>
     <h1>校园广播</h1>
     <p className="muted">填写姓名并验证管理员密码，同学们会看到广播由谁发布。</p>
-    <label htmlFor="teacher-name">老师姓名</label>
+    <label htmlFor="teacher-name">老师名字</label>
     <Input id="teacher-name" className="login-input" autoComplete="name" maxLength={40} required value={name} onChange={e => setName(e.target.value)} />
     <label htmlFor="password">管理员密码</label>
     <Input id="password" className="login-input" type="password" autoComplete="current-password" required value={password}

@@ -14,9 +14,10 @@ public interface IFileTransferBackend
 public sealed class FileTransferReceiver(IFileTransferBackend backend, ReceiptOutbox outbox, ServerClock clock, string desktop, string stateFolder)
 {
     public event Action<Exception>? Error;
-    public async Task SyncAsync(CancellationToken ct)
+    public async Task SyncAsync(CancellationToken ct) => await ApplyAsync(await backend.PendingFilesAsync(ct), ct);
+
+    public async Task ApplyAsync(FileTransferBatch batch, CancellationToken ct)
     {
-        var batch = await backend.PendingFilesAsync(ct);
         clock.Sync(batch.ServerNow);
         foreach (var file in batch.Items)
         {

@@ -613,7 +613,7 @@ internal sealed class CountdownWindow : StateWindow
     public CountdownWindow(ServerClock clock, Action? shrink = null)
     {
         _clock = clock;
-        _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Normal, (_, _) => Tick());
+        _timer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Normal, (_, _) => Tick());
         Closed += (_, _) => _timer.Stop();
         if (shrink is null)
         {
@@ -658,6 +658,8 @@ internal sealed class CountdownWindow : StateWindow
     {
         var left = _end - _clock.Now;
         Digits.Text = Format(left); Digits.Foreground = left > TimeSpan.Zero ? Running : Done;
+        var next = left.TotalMilliseconds % 1000;
+        _timer.Interval = TimeSpan.FromMilliseconds(left > TimeSpan.Zero ? Math.Clamp(next == 0 ? 1000 : next, 20, 1000) : 1000);
     }
 
     public static string Format(TimeSpan left)

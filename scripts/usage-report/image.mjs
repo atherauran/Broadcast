@@ -257,7 +257,10 @@ export async function renderReport(output, period, stats, showTeachers, language
     <rect width="${width}" height="${height}" fill="${colors.canvas}"/>
     <g font-family="Inter, Helvetica Neue, Arial, PingFang SC, Hiragino Sans GB, Noto Sans CJK SC, sans-serif">${parts.join('')}</g>
   </svg>`;
-  await sharp(Buffer.from(svg)).png().toFile(output);
+  await sharp(Buffer.from(svg))
+    .resize({ width: 1080 })
+    .png({ compressionLevel: 9, palette: true, dither: 0 })
+    .toFile(output);
 }
 
 function wrapSignature(name) {

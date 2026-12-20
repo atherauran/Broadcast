@@ -1,4 +1,4 @@
-export const CLASSROOMS = ['8-1', '8-2', '8-3', '8-4', '8-5', '8-6', 'Test'] as const;
+export const CLASSROOMS = ['8-1', '8-2', '8-3', '8-4', '8-5', '8-6', '9-1', '9-2', '9-3', '9-4', '9-5', '9-6', '9-7', 'Test'] as const;
 
 export function validateTargets(value: unknown): string[] {
   if (!Array.isArray(value) || !value.length || value.length > CLASSROOMS.length ||

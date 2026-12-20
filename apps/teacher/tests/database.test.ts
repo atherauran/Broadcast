@@ -1,7 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { readdir, readFile } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DEFAULT_BELLS } from '../lib/domain';
+import { CLASSROOM_IDS, DEFAULT_BELLS } from '../lib/domain';
 const admin = '10000000-0000-4000-8000-000000000001';
 const first = '20000000-0000-4000-8000-000000000001';
 const second = '20000000-0000-4000-8000-000000000002';
@@ -40,11 +40,11 @@ beforeAll(async () => {
     create schema storage;
     create schema vault;
     create schema cron;
-    create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint);
-    create table storage.objects(id uuid default gen_random_uuid(), bucket_id text, name text, metadata jsonb, created_at timestamptz default clock_timestamp());
+    create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+    create table storage.objects(id uuid default gen_random_uuid(), bucket_id text, name text, metadata jsonb, updated_at timestamptz default clock_timestamp(), created_at timestamptz default clock_timestamp());
     alter table storage.objects enable row level security;
     grant usage on schema storage to authenticated, service_role;
-    grant select, insert on storage.objects to authenticated;
+    grant select, insert, update on storage.objects to authenticated;
     grant all on storage.objects to service_role;
     create table vault.decrypted_secrets(name text, decrypted_secret text);
     create function vault.create_secret(secret text, name text) returns uuid language sql as $$insert into vault.decrypted_secrets values(name, secret) returning gen_random_uuid()$$;
@@ -68,7 +68,57 @@ beforeAll(async () => {
 afterAll(async () => { await db?.close(); });
 
 describe('database contract and RLS (real PostgreSQL engine)', () => {
-  it('seeds the six classrooms and the hidden test one', async () => { await identity(admin, 'admin'); expect(await scalar<string[]>('select array_agg(id order by id) from classrooms')).toEqual(['8-1', '8-2', '8-3', '8-4', '8-5', '8-6', 'Test']); });
+  it('restricts preview controls, object access and versions to the current authorization', async () => {
+    const enable = (value: boolean) => scalar("select set_screen_preview('8-1',$1)", [value]);
+    const count = () => scalar("select count(*)::int from storage.objects where bucket_id='screen-previews'");
+    const insert = "insert into storage.objects(bucket_id,name) values ('screen-previews','8-1.jpg')";
+    await identity(first);
+    expect(await scalar("select display_state()->'preview'")).toBeNull();
+    await expect(db.query(insert)).rejects.toThrow('row-level security');
+    await identity(admin, 'admin');
+    await expect(enable(true)).rejects.toThrow('无权');
+    await identity(admin, 'admin', true);
+    await enable(true);
+    await identity(first);
+    expect(await scalar("select device_heartbeat(true)->'preview'->>'classroom'")).toBe('8-1');
+    await db.exec('reset role');
+    await db.query(insert);
+    await identity(second);
+    expect(await count()).toBe(0);
+    await expect(db.query(insert)).rejects.toThrow('row-level security');
+    await identity(admin, 'admin');
+    expect(await count()).toBe(1);
+    expect(await scalar('select screen_previews()')).toEqual({ '8-1': expect.any(String) });
+    await expect(enable(false)).rejects.toThrow('无权');
+    await identity(admin, 'admin', true);
+    expect(await count()).toBe(1);
+    expect(await scalar('select screen_previews()')).toEqual({ '8-1': expect.any(String) });
+    await enable(false);
+    expect(await count()).toBe(0);
+    await enable(true);
+    expect(await scalar('select screen_previews()')).toEqual({ '8-1': null });
+    await enable(false);
+    await db.exec("reset role; delete from storage.objects where bucket_id='screen-previews'");
+  });
+  it('recovers broadcast and file queues together for the bound device', async () => {
+    await identity(first);
+    const combined = await scalar<{ broadcasts: unknown; files: unknown }>('select pending_deliveries()');
+    expect(combined.broadcasts).toMatchObject({ items: [] });
+    expect(combined.files).toMatchObject({ items: [] });
+    await db.exec('reset role; set role anon');
+    await expect(db.query('select pending_deliveries()')).rejects.toThrow('permission denied');
+  });
+  it('exposes unclaimed director entries to teachers without granting director rights', async () => {
+    await db.exec("reset role; insert into grade_directors(grade, teacher_name) values ('9', 'Lexie Test')");
+    await identity(admin, 'admin');
+    expect(await scalar('select director_claim_for_name($1)', [' lexie test '])).toEqual({ grade: '9', claimed: false });
+    expect(await scalar("select can_unbind('9-1')")).toBe(false);
+    await expect(db.query("update grade_directors set user_id=$1 where grade='9'", [admin])).rejects.toThrow('permission denied');
+    await db.exec("reset role; set role anon");
+    await expect(db.query("select director_claim_for_name('Lexie Test')")).rejects.toThrow('permission denied');
+    await db.exec("reset role; delete from grade_directors where grade='9'");
+  });
+  it('seeds both grades and the hidden test one', async () => { await identity(admin, 'admin'); expect(await scalar<string[]>('select array_agg(id order by id) from classrooms')).toEqual(['8-1', '8-2', '8-3', '8-4', '8-5', '8-6', '9-1', '9-2', '9-3', '9-4', '9-5', '9-6', '9-7', 'Test']); });
   it('rejects a second device competing for an occupied classroom', async () => { await identity(admin, 'admin'); await expect(db.query('select bind_device($1,$2,$3)', [third, '8-1', 'competitor'])).rejects.toThrow('已被其他设备绑定'); });
   it('prevents device users from changing bindings or sending broadcasts', async () => { await identity(first); await expect(db.query('select unbind_device($1)', ['8-2'])).rejects.toThrow('管理员'); await expect(db.query('select create_broadcast($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)', [crypto.randomUUID(), 'forged', ['8-2'], null, '伪造者', 1, true, 'normal', 101001, 'fullscreen', 'top'])).rejects.toThrow('管理员'); });
   it('only exposes the device own classroom and deliveries', async () => {
@@ -122,10 +172,12 @@ describe('database contract and RLS (real PostgreSQL engine)', () => {
   });
   it('invalidates old-class messages after rebind and does not transfer them to replacement devices', async () => {
     const id = await create(); const did = await delivery(id);
+    await expect(db.query('select bind_device($1,$2,$3)', [first, '8-3', 'move'])).rejects.toThrow('解绑');
+    await identity(admin, 'admin', true);
     await db.query('select bind_device($1,$2,$3)', [first, '8-3', 'moved']);
     await db.query('select bind_device($1,$2,$3)', [third, '8-1', 'replacement']);
     for (const device of [first, third]) { await identity(device); expect(await scalar<boolean>('select start_delivery($1)', [did])).toBe(false); }
-    await identity(admin, 'admin'); await db.query('select unbind_device($1)', ['8-3']); await identity(first);
+    await identity(admin, 'admin', true); await db.query('select unbind_device($1)', ['8-3']); await identity(first);
     expect((await scalar<{ active: boolean }>('select device_heartbeat(true)')).active).toBe(false);
   });
 });
@@ -431,6 +483,49 @@ describe('board themes and schedules', () => {
     expect(await scalar<number>('select count(*)::int from subjects')).toBe(14);
     await identity(second); expect((await scalar<{ catalog: unknown }>('select display_state()')).catalog).not.toBeNull();
   });
+  it('shares only the chosen weekend dates with the device and cancels each independently', async () => {
+    await identity(admin, 'admin');
+    await save('8-1', week);
+    const saturday = await scalar<string>("select (date_trunc('week', now() at time zone 'Asia/Shanghai')::date + 12)::text");
+    const setDay = (offset: number, source: number | null) =>
+      scalar("select set_makeup_day('8-1', $1::date + $2::int, $3)", [saturday, offset, source]);
+    await expect(setDay(0, 3)).rejects.toThrow('无权');
+    await identity(admin, 'admin', true);
+    await expect(setDay(2, 1)).rejects.toThrow('周六或周日');
+    await expect(setDay(0, 6)).rejects.toThrow('周一至周五');
+    expect(await setDay(0, 3)).toEqual({ [saturday]: 3 });
+    await db.exec('reset role');
+    const breaks = (offset: number) => scalar("select count(*)::int from preview_windows('8-1',$1::date + $2::int)", [saturday, offset]);
+    expect(await breaks(0)).toBeGreaterThan(0);
+    expect(await breaks(1)).toBe(0);
+    await identity(admin, 'admin', true);
+    await setDay(1, 4);
+    await save('8-1', week);
+    await identity(third);
+    const state = await scalar<{ schedule: string[][]; catalog: { makeup_days: Record<string, number> } }>('select display_state()');
+    expect(state.schedule).toEqual(week);
+    expect(Object.values(state.catalog.makeup_days).sort((a,b) => a-b)).toEqual([3, 4]);
+    await expect(setDay(0, null)).rejects.toThrow('无权');
+    await identity(admin, 'admin', true);
+    expect(await setDay(1, null)).toEqual({ [saturday]: 3 });
+    expect(await setDay(0, null)).toEqual({});
+  });
+  it('applies and cancels a grade together, keeping Test and the other grade independent', async () => {
+    await identity(admin, 'admin');
+    for (const id of ['8-1', '8-2', '9-1', 'Test']) await save(id, week);
+    const saturday = await scalar<string>("select (date_trunc('week', now() at time zone 'Asia/Shanghai')::date + 12)::text");
+    const apply = (scope: string, day: number | null) => scalar('select set_makeup_scope($1, $2, $3)', [scope, saturday, day]);
+    await expect(apply('8', 1)).rejects.toThrow('无权');
+    await identity(admin, 'admin', true);
+    await expect(apply('8-1', 1)).rejects.toThrow('范围无效');
+    expect(await apply('8', 1)).toEqual({ '8-1': { [saturday]: 1 }, '8-2': { [saturday]: 1 } });
+    expect(await apply('9', 2)).toEqual({ '9-1': { [saturday]: 2 } });
+    expect(await apply('Test', 4)).toEqual({ Test: { [saturday]: 4 } });
+    expect(await apply('8', null)).toEqual({ '8-1': {}, '8-2': {} });
+    expect(await scalar("select makeup_days from schedules where classroom_id='Test'")).toEqual({ [saturday]: 4 });
+    expect(await scalar("select makeup_days from schedules where classroom_id='9-1'")).toEqual({ [saturday]: 2 });
+    await db.exec("reset role; delete from schedules where classroom_id in ('8-2','9-1','Test')");
+  });
   it('rejects malformed schedules and non-admin writes', async () => {
     await identity(admin, 'admin');
     await expect(save('8-1', week.slice(0, 4))).rejects.toThrow('格式');
@@ -466,7 +561,7 @@ describe('long notes, font sizes and hidden desktops', () => {
   });
   it('clears a hidden classroom desktop and restores it unchanged; only admins can switch it', async () => {
     await clearDisplay(); await show('note', { text: '隐藏后仍保留', color: 'pink' }, ['8-1', '8-2']);
-    await identity(admin, 'admin');
+    await identity(admin, 'admin', true);
     await db.query('select set_schedule($1,$2,$3,$4)', ['8-1', JSON.stringify([['math'], ['math'], ['math'], ['math'], ['math']]), '老师', null]);
     await db.query('select set_screen_hidden($1,true)', ['8-1']);
     expect(await scalar<Array<{ id: string; screen_hidden: boolean }>>("select classroom_status()->'classrooms'")).toContainEqual(expect.objectContaining({ id: '8-1', screen_hidden: true }));
@@ -475,14 +570,14 @@ describe('long notes, font sizes and hidden desktops', () => {
     expect(await scalar('select device_heartbeat(true)')).toMatchObject({ active: true, display: [], schedule: null, birthdays: null });
     await expect(db.query('select set_screen_hidden($1,false)', ['8-1'])).rejects.toThrow('管理员');
     expect((await screen(second)).map(item => item.content.text)).toContain('隐藏后仍保留');
-    await identity(admin, 'admin'); await db.query('select set_screen_hidden($1,false)', ['8-1']);
+    await identity(admin, 'admin', true); await db.query('select set_screen_hidden($1,false)', ['8-1']);
     await identity(third); const state = await scalar<{ items: Shown[]; schedule: unknown }>('select display_state()');
     expect(state.items.some(item => item.content.text === '隐藏后仍保留')).toBe(true); expect(state.schedule).not.toBeNull();
-    await identity(admin, 'admin'); await expect(db.query('select set_screen_hidden($1,true)', ['9-9'])).rejects.toThrow('班级无效');
+    await identity(admin, 'admin', true); await expect(db.query('select set_screen_hidden($1,true)', ['9-9'])).rejects.toThrow('班级无效');
   });
   it('hides only the timetable of a class, keeping everything else on screen', async () => {
     await clearDisplay(); await show('note', { text: '课表隐藏时仍显示', color: 'blue' });
-    await identity(admin, 'admin');
+    await identity(admin, 'admin', true);
     await db.query('select set_schedule($1,$2,$3,$4)', ['8-1', JSON.stringify([['math'], ['math'], ['math'], ['math'], ['math']]), '老师', null]);
     await db.query('select set_schedule_hidden($1,true)', ['8-1']);
     expect(await scalar<Array<{ id: string; schedule_hidden: boolean }>>("select classroom_status()->'classrooms'")).toContainEqual(expect.objectContaining({ id: '8-1', schedule_hidden: true }));
@@ -491,9 +586,9 @@ describe('long notes, font sizes and hidden desktops', () => {
     expect(hidden.schedule).toBeNull(); expect(hidden.items.map(item => item.content.text)).toContain('课表隐藏时仍显示');
     expect(await scalar<{ schedule: unknown }>('select device_heartbeat(true)')).toMatchObject({ schedule: null });
     await expect(db.query('select set_schedule_hidden($1,false)', ['8-1'])).rejects.toThrow('管理员');
-    await identity(admin, 'admin'); await db.query('select set_schedule_hidden($1,false)', ['8-1']);
+    await identity(admin, 'admin', true); await db.query('select set_schedule_hidden($1,false)', ['8-1']);
     await identity(third); expect((await scalar<{ schedule: unknown }>('select display_state()')).schedule).not.toBeNull();
-    await identity(admin, 'admin'); await expect(db.query('select set_schedule_hidden($1,true)', ['9-9'])).rejects.toThrow('班级无效');
+    await identity(admin, 'admin', true); await expect(db.query('select set_schedule_hidden($1,true)', ['9-9'])).rejects.toThrow('班级无效');
     // Leave the original suite's shared fixtures unchanged.
     await db.exec('reset role; delete from schedules'); await clearDisplay();
   });
@@ -590,6 +685,24 @@ describe('file transfers', () => {
     await identity(admin, 'admin');
     await expect(db.query('select file_cleanup_candidates($1)', [token])).rejects.toThrow('permission denied');
   });
+  it('delivers one uploaded file to all 13 bound classrooms across grades', async () => {
+    await db.exec('reset role; begin');
+    try {
+      for (const classroom of CLASSROOM_IDS.slice(2)) {
+        const device = crypto.randomUUID();
+        await db.query('insert into auth.users(id) values ($1)', [device]);
+        await db.query('insert into devices(id, name) values ($1, $2)', [device, classroom]);
+        await db.query('update classrooms set device_id=$1 where id=$2', [device, classroom]);
+      }
+      const f = await prepare(CLASSROOM_IDS);
+      await upload(f.path);
+      await db.query('select send_file_transfer($1)', [f.id]);
+      expect(await scalar('select array_agg(classroom_id order by classroom_id) from file_deliveries where transfer_id=$1', [f.id]))
+        .toEqual(CLASSROOM_IDS);
+    } finally {
+      await db.exec('rollback');
+    }
+  });
   it('caps concurrent reservations at 200 MB and checks the actual uploaded size', async () => {
     const f = await prepare(); await upload(f.path, 124);
     await expect(db.query('select send_file_transfer($1)', [f.id])).rejects.toThrow('尚未上传');
@@ -597,81 +710,6 @@ describe('file transfers', () => {
     await db.exec("update file_transfers set deleted_at=clock_timestamp(); delete from storage.objects");
     for (let i = 0; i < 20; i++) await prepare(['8-1'], `f${i}.pdf`, 10485760);
     await expect(prepare()).rejects.toThrow('200 MB');
-  });
-});
-
-describe('bazaar income ledger', () => {
-  const sale = crypto.randomUUID();
-  const correction = crypto.randomUUID();
-  const record = (id: string, group: string | null, amount: number | null, replaces: string | null = null) =>
-    db.query('select record_bazaar_income($1,$2,$3,$4)', [id, group, amount, replaces]);
-  type Entry = { id: string; group_name: string; amount: number; occurred_at: string; recorded_at: string; replaces_id: string | null };
-  const state = () => scalar<{ classroom_id: string; enabled: boolean; entries: Entry[] }>('select bazaar_state()');
-
-  it('defaults every class to enabled and stores server timestamps with an idempotent request', async () => {
-    await identity(admin, 'admin');
-    expect((await scalar<{ classrooms: { bazaar_enabled: boolean }[] }>('select classroom_status()')).classrooms.every(c => c.bazaar_enabled)).toBe(true);
-    await identity(second); const before = Date.now();
-    await record(sale, '  第1组  ', 125); await record(sale, '第1组', 125);
-    const batch = await state();
-    expect(batch).toMatchObject({ classroom_id: '8-2', enabled: true });
-    expect(batch.entries).toHaveLength(1);
-    expect(batch.entries[0]).toMatchObject({ id: sale, group_name: '第1组', amount: 125, replaces_id: null });
-    expect(Date.parse(batch.entries[0].occurred_at)).toBeGreaterThanOrEqual(before - 1000);
-    expect(Date.parse(batch.entries[0].recorded_at)).toBeGreaterThanOrEqual(before - 1000);
-    await expect(record(sale, '第1组', 130)).rejects.toThrow('编号已使用');
-  });
-  it('appends corrections, retains original income and sale time, and rejects competing corrections', async () => {
-    await identity(second); const original = (await state()).entries[0];
-    await record(correction, '第2组', 100, sale); await record(correction, '第2组', 100, sale);
-    const entries = (await state()).entries;
-    expect(entries).toHaveLength(2);
-    expect(entries.find(e => e.id === sale)).toEqual(original);
-    expect(entries.find(e => e.id === correction)).toMatchObject({ group_name: '第2组', amount: 100, replaces_id: sale, occurred_at: original.occurred_at });
-    await expect(record(crypto.randomUUID(), '第1组', 50, sale)).rejects.toThrow('已被纠错');
-    await record(crypto.randomUUID(), '第2组', 0, correction);
-    expect((await state()).entries).toHaveLength(3);
-  });
-  it('validates group names, positive new income, correction bounds and missing records', async () => {
-    await identity(second);
-    for (const name of [null, '', '  ', '组'.repeat(31)])
-      await expect(record(crypto.randomUUID(), name, 1)).rejects.toThrow('小组名称');
-    for (const amount of [null, 0, -1, 1, 4, 6, 11, 999999, 1000001])
-      await expect(record(crypto.randomUUID(), '第1组', amount)).rejects.toThrow('筹码');
-    await expect(record(crypto.randomUUID(), '第1组', 7, correction)).rejects.toThrow('5 的整数倍');
-    await expect(record(crypto.randomUUID(), '第1组', 5, crypto.randomUUID())).rejects.toThrow('记录不存在');
-    await record(crypto.randomUUID(), '第1组', 5);
-  });
-  it('isolates classes, blocks direct writes and denies unbound or anonymous submissions', async () => {
-    await identity(third);
-    expect(await scalar<number>('select count(*)::int from bazaar_entries')).toBe(0);
-    expect((await state()).entries).toEqual([]);
-    await expect(record(crypto.randomUUID(), '越权', 5, sale)).rejects.toThrow('不属于本班');
-    await expect(record(sale, '第1组', 125)).rejects.toThrow('编号已使用');
-    await expect(db.query("insert into bazaar_entries(id,classroom_id,group_name,amount,recorded_by) values($1,'8-2','伪造',1,$2)", [crypto.randomUUID(), third])).rejects.toThrow('permission denied');
-    await expect(db.query('update bazaar_entries set amount=999')).rejects.toThrow('permission denied');
-    await expect(db.query('delete from bazaar_entries')).rejects.toThrow('permission denied');
-    await identity(first);
-    expect(await state()).toBeNull();
-    await expect(record(crypto.randomUUID(), '第1组', 1)).rejects.toThrow('未绑定');
-    await db.exec('reset role; set role anon');
-    await expect(record(crypto.randomUUID(), '第1组', 1)).rejects.toThrow('permission denied');
-    await expect(db.query('select bazaar_state()')).rejects.toThrow('permission denied');
-  });
-  it('lets only teachers switch display and preserves the full ledger when hidden', async () => {
-    await identity(second); const entries = (await state()).entries;
-    await expect(db.query("select set_bazaar_enabled('8-2',false)")).rejects.toThrow('管理员');
-    await identity(admin, 'admin');
-    await db.query("select set_bazaar_enabled('8-2',false)");
-    await identity(second); expect(await state()).toEqual({ classroom_id: '8-2', enabled: false, entries });
-    await identity(admin, 'admin');
-    await db.query("select set_bazaar_enabled('8-2',true)");
-    await db.query("select set_screen_hidden('8-2',true)");
-    await identity(second); expect((await state()).enabled).toBe(false);
-    await identity(admin, 'admin'); await db.query("select set_screen_hidden('8-2',false)");
-    await expect(db.query("select set_bazaar_enabled('missing',true)")).rejects.toThrow('班级无效');
-    await expect(db.query("select set_bazaar_enabled('8-2',null)")).rejects.toThrow('选项无效');
-    await identity(second); expect(await state()).toEqual({ classroom_id: '8-2', enabled: true, entries });
   });
 });
 
@@ -692,17 +730,19 @@ describe('homeroom teachers', () => {
     expect(await scalar('select homeroom_for_name($1)', ['王老师'])).toBeNull();
     await expect(db.query('select * from homerooms')).rejects.toThrow();
   });
-  it('keeps an unclaimed class open to every teacher, then only to its homeroom teacher and the maintainer', async () => {
+  it('restricts device controls even before a class is claimed', async () => {
     const week = JSON.stringify([[], [], [], [], []]);
-    await identity(admin, 'admin'); await db.query("select set_screen_hidden('8-3', true)");
+    await identity(admin, 'admin');
+    await expect(db.query("select set_screen_hidden('8-3', true)")).rejects.toThrow('无权');
+    await expect(db.query("select set_schedule_hidden('8-3', true)")).rejects.toThrow('无权');
     await expect(db.query("select set_broadcast_mute('8-3', null, clock_timestamp() + interval '1 hour')")).rejects.toThrow('班主任');
     await db.exec(`reset role; update homerooms set user_id = '${homeroom}', claimed_at = now() where classroom_id = '8-3'`);
     await identity(admin, 'admin');
-    await expect(db.query("select set_screen_hidden('8-3', false)")).rejects.toThrow('只有 8-3 班主任');
-    await expect(db.query("select set_schedule_hidden('8-3', true)")).rejects.toThrow('只有 8-3 班主任');
+    await expect(db.query("select set_screen_hidden('8-3', false)")).rejects.toThrow('无权');
+    await expect(db.query("select set_schedule_hidden('8-3', true)")).rejects.toThrow('无权');
     await expect(db.query("select set_schedule('8-3', $1, '王老师')", [week])).rejects.toThrow('只有 8-3 班主任');
     await expect(db.query(`select set_birthdays('8-3', '[]', '王老师')`)).rejects.toThrow('只有 8-3 班主任');
-    await db.query("select set_screen_hidden('8-4', true)");
+    await expect(db.query("select set_screen_hidden('8-4', true)")).rejects.toThrow('无权');
     const rooms = await scalar<Array<Record<string, unknown>>>("select classroom_status()->'classrooms'");
     expect(rooms.find(r => r.id === '8-3')).toMatchObject({ manage: false, own: false, homeroom: { teacher_name: 'Ms.Tong', claimed: true, mine: false } });
     await identity(homeroom, 'admin');
@@ -720,7 +760,7 @@ describe('homeroom teachers', () => {
     await identity(admin, 'admin'); expect(await classes(await send(['8-3']))).toEqual(['8-3']);
     await identity(homeroom, 'admin'); await db.query("select set_broadcast_mute('8-3', null, clock_timestamp() + interval '1 hour')");
     await identity(admin, 'admin');
-    await expect(send(['8-3'])).rejects.toThrow('8-3 班主任已暂停接收广播');
+    await expect(send(['8-3'])).rejects.toThrow('8-3 已暂停接收广播');
     expect(await classes(await send(['8-3', '8-4']))).toEqual(['8-4']);
     await identity(homeroom, 'admin'); expect(await classes(await send(['8-3']))).toEqual(['8-3']);
     await identity(maintainer, 'admin', true); expect(await classes(await send(['8-3']))).toEqual(['8-3']);
@@ -729,4 +769,64 @@ describe('homeroom teachers', () => {
     await identity(admin, 'admin'); expect(await classes(await send(['8-3']))).toEqual(['8-3']);
     await expect(db.query("select create_broadcast_unchecked($1,'x',$2,null,'王老师',0,true,'normal',101001,'fullscreen','top')", [crypto.randomUUID(), ['8-3']])).rejects.toThrow();
   });
+  it('allows the claimed homeroom account to release only its PC without grade privileges', async () => {
+    await identity(admin, 'admin');
+    await db.query("select bind_device($1, '8-3', 'homeroom PC')", [first]);
+    await expect(db.query("select unbind_device('8-3')")).rejects.toThrow('解绑');
+    await identity(homeroom, 'admin');
+    const rooms = await scalar<Array<{id: string; can_unbind: boolean}>>("select classroom_status()->'classrooms'");
+    expect(rooms.filter(room => room.can_unbind)).toEqual([expect.objectContaining({ id: '8-3', manages_grade: false, device_id: first })]);
+    await expect(db.query("select bind_device($1,'9-1','moved')", [first])).rejects.toThrow('解绑');
+    await db.query("select unbind_device('8-3')");
+    expect(await scalar("select device_id from classrooms where id='8-3'")).toBeNull();
+  });
+  it('scopes director privileges and preserves class pauses across a grade pause', async () => {
+    const director = crypto.randomUUID();
+    await db.exec(`reset role; insert into auth.users values ('${director}');
+      insert into grade_directors(grade, teacher_name, user_id) values ('8', 'Director', '${director}')`);
+    for (const id of [admin, homeroom, director]) {
+      await identity(id, 'admin');
+      await expect(db.query("select set_makeup_day('8-3', current_date, null)")).rejects.toThrow('无权');
+    }
+    for (const id of [admin, homeroom]) {
+      await identity(id, 'admin');
+      await expect(db.query("select unbind_device('8-2')")).rejects.toThrow('解绑');
+      await expect(db.query("select set_grade_mute('8', null, null)")).rejects.toThrow('年级主任');
+    }
+    await identity(homeroom, 'admin');
+    await db.query("select set_broadcast_mute('8-3', null, now() + interval '2 hours')");
+    await identity(director, 'admin');
+    expect(await scalar("select director_for_name('director')")).toBe('8');
+    expect(await scalar("select can_manage('8-3')")).toBe(true);
+    await db.query("select set_schedule_hidden('8-3', true)");
+    await db.query("select set_schedule_hidden('8-3', false)");
+    await expect(db.query("select set_screen_hidden('9-1', true)")).rejects.toThrow('无权');
+    await db.query("select unbind_device('8-3')");
+    for (const room of ['9-1', 'Test']) await expect(db.query('select unbind_device($1)', [room])).rejects.toThrow('解绑');
+    await expect(db.query("select set_grade_mute('9', null, null)")).rejects.toThrow('年级主任');
+    await db.query("select set_grade_mute('8', null, now() + interval '1 hour')");
+    expect(await classes(await send(['8-3']))).toEqual(['8-3']);
+    await identity(homeroom, 'admin');
+    await expect(send(['8-3'])).rejects.toThrow('已暂停');
+    expect(await classes(await send(['8-1', '9-7']))).toEqual(['9-7']);
+    await identity(director, 'admin');
+    await db.query("select set_grade_mute('8', null, null)");
+    await identity(admin, 'admin');
+    expect(await classes(await send(['8-1', '8-3']))).toEqual(['8-1']);
+    await identity(homeroom, 'admin');
+    await db.query("select set_broadcast_mute('8-3', null, null)");
+  });
+});
+
+it('sends a single broadcast and display request to both grades', async () => {
+  const id = await create(CLASSROOM_IDS);
+  expect(await scalar('select array_agg(classroom_id order by classroom_id) from deliveries where broadcast_id=$1', [id])).toEqual(CLASSROOM_IDS);
+  await clearDisplay();
+  const request = await show('note', { text: '全年级', color: 'yellow' }, CLASSROOM_IDS);
+  expect(await scalar('select count(*)::int from display_items where request_id=$1', [request])).toBe(13);
+  const copy = crypto.randomUUID();
+  await db.query('select copy_display_items($1,$2,$3,$4)', [copy, [await rowId(request)], CLASSROOM_IDS, '老师']);
+  expect(await scalar('select count(*)::int from display_items where request_id=md5($1::text || $2::text)::uuid', [copy, request])).toBe(13);
+  await expect(create([...CLASSROOM_IDS, '8-1'])).rejects.toThrow('班级列表无效');
+  await expect(create([])).rejects.toThrow('请选择班级');
 });

@@ -30,11 +30,13 @@ export function draftCheck(kind: Kind, drafts: Drafts, now: number): { ok: boole
   return { ok: !hint && (c.mode !== 'days' || !!c.date) && Array.from(c.label.trim()).length <= 20, hint };
 }
 
-export function Compose({ kind, setKind, rooms, known, now, selected, setSelected, drafts, patch, ready, busy, onSubmit, onError,
-  saved, teacherName, signAs, setSignAs, onSaveDraft, onOpenSaved, onDeleteSaved }: {
+export function Compose({ gradePicker, kind, setKind, rooms, known, now, selected, setSelected, drafts, patch, ready, busy, onSubmit, onError,
+  saved, teacherName, signAs, setSignAs, onSaveDraft, onOpenSaved, onDeleteSaved, savedLoading = false }: {
+  gradePicker?: React.ReactNode;
   kind: Kind; setKind: (kind: Kind) => void; rooms: Classroom[]; known: boolean; now: number;
   selected: string[]; setSelected: (update: (old: string[]) => string[]) => void;
   drafts: Drafts; patch: Patch; ready: boolean; busy: string; onSubmit: () => void; onError: (message: string) => void;
+  savedLoading?: boolean;
   saved: SavedBoard[]; teacherName: string; signAs: string; setSignAs: (name: string) => void; onSaveDraft: () => void; onOpenSaved: (board: SavedBoard) => void; onDeleteSaved: (id: string) => void;
 }) {
   const check = draftCheck(kind, drafts, now);
@@ -47,7 +49,7 @@ export function Compose({ kind, setKind, rooms, known, now, selected, setSelecte
       return <button key={item.id} type="button" aria-pressed={kind === item.id} className={'kind-card ' + (kind === item.id ? 'selected' : '')}
         onClick={() => setKind(item.id)}><Icon size={22} />{item.label}</button>;
     })}</div></section>
-    <ClassPicker rooms={rooms} known={known} now={now} selected={selected} setSelected={setSelected} broadcast={kind === 'alert' || kind === 'banner'} />
+    <ClassPicker gradePicker={gradePicker} rooms={rooms} known={known} now={now} selected={selected} setSelected={setSelected} broadcast={kind === 'alert' || kind === 'banner'} />
     <section className="section composer">
       {kind === 'alert' && <AlertForm draft={drafts.alert} onChange={change => patch('alert', change)} onError={onError} />}
       {kind === 'banner' && <BannerForm draft={drafts.banner} onChange={change => patch('banner', change)} />}
@@ -68,7 +70,8 @@ export function Compose({ kind, setKind, rooms, known, now, selected, setSelecte
         </div>
       </div>
     </section>
-    {kind === 'board' && saved.length > 0 && <SavedBoards boards={saved} teacher={teacherName} editing={drafts.board.draftId} now={now} ready={ready} busy={busy}
+    {kind === 'board' && savedLoading && <p className="section section-loading muted">正在加载公告草稿…</p>}
+    {kind === 'board' && !savedLoading && saved.length > 0 && <SavedBoards boards={saved} teacher={teacherName} editing={drafts.board.draftId} now={now} ready={ready} busy={busy}
       onOpen={onOpenSaved} onDelete={onDeleteSaved} />}
   </>;
 }

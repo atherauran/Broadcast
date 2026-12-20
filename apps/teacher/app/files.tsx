@@ -3,18 +3,21 @@ import { FileUp, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { Classroom } from '@/lib/domain';
 import { fileError, fileSize, fileStatus, type FileTransfer } from '@/lib/files';
-import { ClassPicker } from './class-picker';
+import { ClassPicker, gradeOf } from './class-picker';
 import { time } from './history';
 
-export function Files({ rooms, known, now, ready, busy, history, hasMore, onMore, onSend, onError }: {
+export function Files({ gradePicker, grade, rooms, known, now, ready, busy, history, hasMore, onMore, onSend, onError }: {
+  gradePicker: React.ReactNode; grade: string;
   rooms: Classroom[]; known: boolean; now: number; ready: boolean; busy: string; history: FileTransfer[]; hasMore: boolean;
   onMore: () => void; onSend: (file: File, classrooms: string[]) => Promise<boolean>; onError: (error: string) => void;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const visibleRooms = rooms.filter(room => gradeOf(room.id) === grade);
+  const unbound = selected.filter(id => !rooms.find(room => room.id === id)?.device_id);
   return <>
-    <ClassPicker rooms={rooms} known={known} now={now} selected={selected} setSelected={setSelected} />
+    <ClassPicker gradePicker={gradePicker} rooms={visibleRooms} known={known} now={now} selected={selected} setSelected={setSelected} />
     <section className="section file-upload">
       <div className="section-heading"><h1>文件传输</h1></div>
       <p className="muted">将自动保存到教室电脑桌面，每次一个文件，最大 10 MB</p>
@@ -27,12 +30,12 @@ export function Files({ rooms, known, now, ready, busy, history, hasMore, onMore
         else { onError(''); setFile(picked); }
       }} /></label>
       <div className="file-send-row"><span className="muted">全部下载完成或过期后自动清理云端文件</span>
-        <Button className="action primary" disabled={!ready || !!busy || !file || !selected.length || selected.some(id => !rooms.find(room => room.id === id)?.device_id)}
+        <Button className="action primary" disabled={!ready || !!busy || !file || !selected.length || unbound.length > 0}
           onClick={async () => {
-            if (file && await onSend(file, selected)) { setFile(null); if (input.current) input.current.value = ''; }
+            if (file && await onSend(file, selected.toSorted())) { setFile(null); if (input.current) input.current.value = ''; }
           }}><Send size={17} />{busy === 'files' ? '正在上传并发送…' : '发送文件'}</Button>
       </div>
-      {selected.some(id => !rooms.find(room => room.id === id)?.device_id) && <p className="error">所选班级尚未绑定电脑</p>}
+      {unbound.length > 0 && <p className="error">{unbound.toSorted().join('、')} 尚未绑定电脑</p>}
     </section>
     <section className="history-section">
       <div className="section-heading"><h2>传输记录</h2></div>
