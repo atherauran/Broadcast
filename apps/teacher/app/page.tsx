@@ -24,6 +24,8 @@ import { Files } from './files';
 import { ClaimPrompt, HomeroomPanel } from './homeroom';
 
 const emptyRooms: Classroom[] = CLASSROOM_IDS.map(id => ({ id, device_id: null, device_name: null, connected: false, last_seen_at: null }));
+// Temporary until the ninth-grade expansion is ready to release.
+const releasedClassroom = (id: string) => !id.startsWith('9-');
 // Re-renders only its own subtree on each clock tick, so the rest of the page does not.
 function Clocked({ children }: { children: (now: number) => ReactNode }) { return <>{children(useNow())}</>; }
 const message = (error: unknown) => error instanceof Error ? error.message : '操作未完成，请重试';
@@ -284,7 +286,7 @@ export default function App() {
     const { content } = board;
     patch('board', { title: content.title, entries: content.entries, theme: content.theme ?? 'plain', flag: !!content.flag,
       endAt: board.ends_at ? localInput(Date.parse(board.ends_at)) : '', publishAt: board.publish_at ? localInput(Date.parse(board.publish_at)) : '', draftId: board.id });
-    setSelected(board.classrooms); setSignAs(board.teacher_name === teacherName ? null : board.teacher_name);
+    setSelected(board.classrooms.filter(releasedClassroom)); setSignAs(board.teacher_name === teacherName ? null : board.teacher_name);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   function deleteSaved(id: string) {
@@ -392,20 +394,20 @@ export default function App() {
   }, [known, userId]);
   const ready = configured && !!session && network && validTeacherName(teacherName);
   // The test class, and what was sent only there, exist for the maintainer alone.
-  const shown = (id: string) => maintainer || id !== TEST_CLASSROOM;
+  const shown = (id: string) => releasedClassroom(id) && (maintainer || id !== TEST_CLASSROOM);
   const visibleRooms = rooms.filter(room => shown(room.id));
   const classIds = visibleRooms.map(room => room.id);
   const adminClassroom = classIds.includes(classroom) ? classroom : '';
   const visibleOverview = overview.filter(item => shown(item.classroom_id));
-  const visibleDrafts = boardDrafts.filter(draft => !draft.classrooms.length || draft.classrooms.some(shown));
-  const visibleHistory = maintainer ? history
-    : history.map(item => ({ ...item, deliveries: item.deliveries.filter(d => shown(d.classroom_id)) })).filter(item => item.deliveries.length);
+  const visibleDrafts = boardDrafts.filter(draft => !draft.classrooms.length || draft.classrooms.some(shown))
+    .map(draft => ({ ...draft, classrooms: draft.classrooms.filter(shown) }));
+  const visibleHistory = history.map(item => ({ ...item, deliveries: item.deliveries.filter(d => shown(d.classroom_id)) })).filter(item => item.deliveries.length);
   const latest = visibleHistory.find(b => b.id === latestId);
-  const myRoom = rooms.find(room => room.homeroom?.mine);
+  const myRoom = visibleRooms.find(room => room.homeroom?.mine);
   const classRoom = rooms.find(room => room.id === adminClassroom);
   const classLocked = classRoom?.manage === false;
   const homeroomAccount = !!session?.user.email?.startsWith('homeroom-');
-  const showClaim = homeroom && !homeroomAccount && !maintainer && (!homeroom.claimed || !claimSeen);
+  const showClaim = homeroom && shown(homeroom.classroom_id) && !homeroomAccount && !maintainer && (!homeroom.claimed || !claimSeen);
 
   if (configured && !authReady) return <main className="login-shell"><p>正在恢复登录…</p></main>;
   if (configured && !session) return <Login name={loginName} setName={setLoginName} password={password} setPassword={setPassword}
