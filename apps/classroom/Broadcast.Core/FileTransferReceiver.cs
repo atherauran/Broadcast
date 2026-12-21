@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 
 namespace Broadcast.Core;
@@ -63,7 +64,10 @@ public sealed class FileTransferReceiver(IFileTransferBackend backend, ReceiptOu
             catch (Exception e)
             {
                 Error?.Invoke(e);
-                outbox.Enqueue(new Receipt(file.DeliveryId, "failed", clock.Now, e.Message, "file"));
+                // The recovery poll retries downloads interrupted by the network or Storage.
+                var retry = e is OperationCanceledException or HttpIOException
+                    or HttpRequestException { StatusCode: null or HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError };
+                if (!retry) outbox.Enqueue(new Receipt(file.DeliveryId, "failed", clock.Now, e.Message, "file"));
             }
         }
     }

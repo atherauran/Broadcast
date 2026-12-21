@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-
 namespace Broadcast.Core;
 
 public sealed class BindingRevokedException() : Exception("设备已解绑，请重新设置");
@@ -24,7 +22,7 @@ public sealed class ReceiverService(BackendClient backend, DeliveryQueue queue, 
     private readonly SemaphoreSlim _displayWork = new(0, 1);
     private readonly SemaphoreSlim _fileWork = new(0, 1);
     private readonly SemaphoreSlim _recoveryWork = new(0, 1);
-    private readonly ConcurrentQueue<FileTransferBatch> _recoveredFiles = new();
+    private FileTransferBatch? _recoveredFiles;
     private int _filesChanged;
     public event Action<string>? StatusChanged;
     public event Action? BindingRevoked;
@@ -36,13 +34,13 @@ public sealed class ReceiverService(BackendClient backend, DeliveryQueue queue, 
         queue.Error += Report;
         var previews = capture is null ? Task.CompletedTask : PreviewLoop(capture, life.Token);
         var playback = queue.RunAsync(life.Token);
-        var syncing = SyncLoop(life.Token);
-        var flushing = FlushLoop(life.Token);
+        var syncing = RunWorkAsync(_work, queue.SyncAsync, life.Token);
+        var flushing = RunWorkAsync(_flushWork, token => outbox.FlushAsync(backend, token), life.Token);
         var showing = display.RunAsync(life.Token);
-        var displaySyncing = DisplayLoop(life.Token);
+        var displaySyncing = RunWorkAsync(_displayWork, RefreshDisplayAsync, life.Token);
         files.Error += Report;
-        var fileSyncing = FileLoop(life.Token);
-        var recovering = RecoveryLoop(life.Token);
+        var fileSyncing = RunWorkAsync(_fileWork, ApplyFilesAsync, life.Token);
+        var recovering = RunWorkAsync(_recoveryWork, RecoverAsync, life.Token);
         try
         {
             var attempt = 0;
@@ -85,87 +83,57 @@ public sealed class ReceiverService(BackendClient backend, DeliveryQueue queue, 
         }
     }
 
-    private void Signal() { lock (_work) if (_work.CurrentCount == 0) _work.Release(); }
-    private void SignalFlush() { lock (_flushWork) if (_flushWork.CurrentCount == 0) _flushWork.Release(); }
-    private void SignalRecovery() { lock (_recoveryWork) if (_recoveryWork.CurrentCount == 0) _recoveryWork.Release(); }
-    private void WakeFiles() { lock (_fileWork) if (_fileWork.CurrentCount == 0) _fileWork.Release(); }
-    private void SignalFiles() { Interlocked.Exchange(ref _filesChanged, 1); WakeFiles(); }
-    private void SignalDisplay() { lock (_displayWork) if (_displayWork.CurrentCount == 0) _displayWork.Release(); }
+    private static void Signal(SemaphoreSlim work) { lock (work) if (work.CurrentCount == 0) work.Release(); }
+    private void Signal() => Signal(_work);
+    private void SignalFlush() => Signal(_flushWork);
+    private void SignalRecovery() => Signal(_recoveryWork);
+    private void SignalFiles() { Interlocked.Exchange(ref _filesChanged, 1); Signal(_fileWork); }
+    private void SignalDisplay() => Signal(_displayWork);
     private void Report(Exception e) => Error?.Invoke(e);
-    private async Task RecoveryLoop(CancellationToken ct)
-    {
-        while (!ct.IsCancellationRequested)
-        {
-            await _recoveryWork.WaitAsync(ct);
-            try
-            {
-                var batch = await backend.PendingDeliveriesAsync(ct);
-                await queue.ApplyAsync(batch.Broadcasts, ct);
-                _recoveredFiles.Enqueue(batch.Files);
-                WakeFiles();
-                SignalFlush();
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
-            catch (Exception e) { Report(e); Signal(); SignalFiles(); SignalFlush(); }
-        }
-    }
 
-    private async Task FileLoop(CancellationToken ct)
+    private async Task RunWorkAsync(SemaphoreSlim work, Func<CancellationToken, Task> action, CancellationToken ct)
     {
-        while (!ct.IsCancellationRequested)
+        while (true)
         {
-            await _fileWork.WaitAsync(ct);
-            try
-            {
-                if (_recoveredFiles.TryDequeue(out var batch))
-                {
-                    await files.ApplyAsync(batch, ct);
-                    while (_recoveredFiles.TryDequeue(out batch)) await files.ApplyAsync(batch, ct);
-                }
-                if (Interlocked.Exchange(ref _filesChanged, 0) != 0) await files.SyncAsync(ct);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
-            catch (Exception e) { Report(e); }
-        }
-    }
-    private async Task SyncLoop(CancellationToken ct)
-    {
-        while (!ct.IsCancellationRequested)
-        {
-            await _work.WaitAsync(ct);
-            try { await queue.SyncAsync(ct); }
+            await work.WaitAsync(ct);
+            try { await action(ct); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             catch (Exception e) { Report(e); }
         }
     }
 
-    // Receipts have their own loop, so a new receipt never triggers a broadcast query and a slow upload never delays one.
-    private async Task FlushLoop(CancellationToken ct)
+    private async Task RecoverAsync(CancellationToken ct)
     {
-        while (!ct.IsCancellationRequested)
+        try
         {
-            await _flushWork.WaitAsync(ct);
-            try { await outbox.FlushAsync(backend, ct); }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
-            catch (Exception e) { Report(e); }
+            var batch = await backend.PendingDeliveriesAsync(ct);
+            await queue.ApplyAsync(batch.Broadcasts, ct);
+            Interlocked.Exchange(ref _recoveredFiles, batch.Files);
+            Signal(_fileWork);
         }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // Deployed servers may still expose only the individual RPCs.
+            Signal();
+            SignalFiles();
+            throw;
+        }
+        finally { SignalFlush(); }
     }
 
-    // Only a display_items, schedules, subjects or lesson_bells change fetches display state; the periodic check rides on the status heartbeat.
-    private async Task DisplayLoop(CancellationToken ct)
+    private async Task ApplyFilesAsync(CancellationToken ct)
     {
-        while (!ct.IsCancellationRequested)
-        {
-            await _displayWork.WaitAsync(ct);
-            try
-            {
-                var state = await backend.RpcAsync<DisplayBatch>("display_state", new { }, ct);
-                clock.Sync(state.ServerNow);
-                _preview = state.Preview;
-                await display.UpdateAsync(state.Items, state.Schedule, state.Birthdays, ct, state.Catalog);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
-            catch (Exception e) { Report(e); }
-        }
+        // Snapshots are complete. Only keep the newest one while a download is in flight.
+        var batch = Interlocked.Exchange(ref _recoveredFiles, null);
+        if (Interlocked.Exchange(ref _filesChanged, 0) != 0) await files.SyncAsync(ct);
+        else if (batch is not null) await files.ApplyAsync(batch, ct);
+    }
+
+    private async Task RefreshDisplayAsync(CancellationToken ct)
+    {
+        var state = await backend.RpcAsync<DisplayBatch>("display_state", new { }, ct);
+        clock.Sync(state.ServerNow);
+        _preview = state.Preview;
+        await display.UpdateAsync(state.Items, state.Schedule, state.Birthdays, ct, state.Catalog);
     }
 }

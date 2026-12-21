@@ -36,9 +36,9 @@ vi.mock('@/lib/api', async importOriginal => {
     getClassrooms: mock.rooms,
     getHistory: async () => [], getFileHistory: mock.files,
     getOverview: mock.overview,
-    getSchedules: mock.schedule,
+    getStartup: async () => ({ ...await mock.rooms(), schedules: await mock.schedule(), bells: DEFAULT_BELLS }),
     getBoardDrafts: async () => [], getBirthdays: mock.birthdays, getFeedback: async () => [],
-    getSubjects: async () => SUBJECTS, getBells: async () => DEFAULT_BELLS,
+    getSubjects: async () => SUBJECTS,
   };
 });
 import App from '../app/page';
@@ -70,8 +70,8 @@ it('holds editable content until the initial data is ready', async () => {
     await act(async () => finish([]));
     expect(host.querySelector('textarea')).not.toBeNull();
     expect(host.querySelector('.class-status')?.textContent).toContain('在线');
-    expect(mock.rooms).toHaveBeenCalledTimes(2);
-    expect(mock.schedule).toHaveBeenCalledTimes(2);
+    expect(mock.rooms).toHaveBeenCalledOnce();
+    expect(mock.schedule).toHaveBeenCalledOnce();
     expect(mock.files).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
@@ -106,7 +106,7 @@ it('opens the composer while unrelated data is loading', async () => {
   }
 });
 
-it('shows the composer while the display overview is still loading', async () => {
+it('receives device updates while the display overview is still loading', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   localStorage.setItem('broadcast-teacher-session-v2', '王老师');
   mock.schedule.mockResolvedValue([]); mock.birthdays.mockResolvedValue([]);
@@ -117,6 +117,10 @@ it('shows the composer while the display overview is still loading', async () =>
   try {
     await act(async () => root.render(<App />));
     expect(host.querySelector('textarea')).not.toBeNull();
+    await act(async () => mock.handlers.get('devices')!({ eventType: 'UPDATE', new: {
+      id: 'device', name: 'PC', connected: false, last_seen_at: new Date().toISOString(),
+    } }));
+    expect(host.querySelector('.class-status')?.textContent).toBe('离线');
     const screen = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('正在显示'))!;
     await act(async () => screen.click());
     expect(host.textContent).toContain('正在加载显示内容');
@@ -131,6 +135,7 @@ it('shows the composer while the display overview is still loading', async () =>
 it('starts loading before Realtime connects and reconciles afterwards', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   localStorage.setItem('broadcast-teacher-session-v2', '王老师');
+  vi.useFakeTimers();
   mock.autoSubscribe = false; mock.rooms.mockClear(); mock.schedule.mockResolvedValue([]);
   mock.birthdays.mockResolvedValue([]);
   mock.overview.mockResolvedValue({ server_now: new Date().toISOString(), items: [] });
@@ -138,12 +143,14 @@ it('starts loading before Realtime connects and reconciles afterwards', async ()
   const root = createRoot(host);
   try {
     await act(async () => root.render(<App />));
+    expect(mock.rooms).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTimeAsync(200));
     expect(host.querySelector('textarea')).not.toBeNull();
     expect(mock.rooms).toHaveBeenCalledOnce();
     await act(async () => mock.subscription!('SUBSCRIBED'));
     expect(mock.rooms).toHaveBeenCalledTimes(2);
   } finally {
     await act(async () => root.unmount());
-    host.remove(); localStorage.clear(); mock.autoSubscribe = true; vi.unstubAllGlobals();
+    host.remove(); localStorage.clear(); mock.autoSubscribe = true; vi.useRealTimers(); vi.unstubAllGlobals();
   }
 });

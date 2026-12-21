@@ -73,31 +73,37 @@ public sealed class App : Application
     private async Task StartAsync(DeviceCredential device)
     {
         await StopAsync();
-        _backend = new BackendClient(_config, device: device);
+        var backend = _backend = new BackendClient(_config, device: device);
         var clock = new ServerClock();
         _speech = new TencentSpeechSynthesizer(_config.Tts, clock);
         var outbox = new ReceiptOutbox(Path.Combine(LocalState.Folder, "receipts-" + device.Id + ".json"));
         var audio = new AudioPlayer();
         var alerts = new BroadcastDisplay();
-        var banners = new BannerLane(_backend, new BannerDisplay(alerts), outbox, clock);
+        var banners = new BannerLane(backend, new BannerDisplay(alerts), outbox, clock);
         banners.Error += LocalState.Log;
-        var queue = new DeliveryQueue(_backend, alerts, _speech, audio, outbox, clock, banners);
+        var queue = new DeliveryQueue(backend, alerts, _speech, audio, outbox, clock, banners);
         var screen = new StateDisplay(clock, alerts, audio);
         screen.Error += LocalState.Log;
         var display = new DisplayState(screen, clock);
         display.Error += LocalState.Log;
-        var files = new FileTransferReceiver(_backend, outbox, clock, Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+        var files = new FileTransferReceiver(backend, outbox, clock, Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
             Path.Combine(LocalState.Folder, "files-" + device.Id));
         _receiverLife = CancellationTokenSource.CreateLinkedTokenSource(_appLife.Token);
-        var receiver = new ReceiverService(_backend, queue, outbox, clock, display, files, ScreenCapture.Jpeg);
+        var receiver = new ReceiverService(backend, queue, outbox, clock, display, files, ScreenCapture.Jpeg);
         receiver.StatusChanged += state => Dispatcher.UIThread.Post(() =>
         {
             if (_tray is not null) _tray.ToolTipText = "校园广播 · " + state;
         });
         receiver.Error += LocalState.Log;
         receiver.BindingRevoked += () => Dispatcher.UIThread.Post(async () => await TransitionAsync(async () =>
-        { await StopAsync(); LocalState.ForgetDevice(); ShowSettings(notice: "设备已解绑或登录失效，请重新绑定。"); }));
-        _receiverTask = Task.Run(() => receiver.RunAsync(_receiverLife.Token));
+        {
+            if (_backend != backend) return;
+            await StopAsync();
+            LocalState.ForgetDevice();
+            ShowSettings(notice: "设备已解绑或登录失效，请重新绑定。");
+        }));
+        var token = _receiverLife.Token;
+        _receiverTask = Task.Run(() => receiver.RunAsync(token));
     }
 
     private async Task StopAsync()

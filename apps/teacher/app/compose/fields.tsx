@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { CalendarDays, Volume2 } from 'lucide-react';
-import { zhCN } from 'react-day-picker/locale';
 import { Button } from '@/components/ui/button';
-import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { EMOTIONS, END_DAYS, VOICES, daysUntil, endOfDay, localDate, localInput, pad, shiftDays, weekday, type Emotion } from '@/lib/domain';
 
+const Calendar = lazy(() => import('@/components/ui/calendar').then(module => ({ default: module.Calendar })));
 const previewUrl = (voice: number) => `${import.meta.env.BASE_URL}voice-previews/${voice}.wav`;
 
 // One labelled row of the composer: label on the left, controls on the right.
@@ -85,8 +84,10 @@ export function DatePick({ value, label, now, min, onChange, weekendsOnly }: { w
   return <Popover open={open} onOpenChange={setOpen}>
     <PopoverTrigger className="date-pick" aria-label={label}><CalendarDays size={17} />{dayLabel(value, now)}</PopoverTrigger>
     <PopoverContent className="date-popover" align="start">
-      <Calendar mode="single" locale={zhCN} formatters={{ formatCaption: d => `${d.getFullYear()}年${d.getMonth() + 1}月` }} required selected={asDate(value)} defaultMonth={asDate(value)} startMonth={asDate(min)} endMonth={last}
-        disabled={[{ before: asDate(min) }, { after: last }, ...(weekendsOnly ? [{ dayOfWeek: [1, 2, 3, 4, 5] }] : [])]} onSelect={date => { onChange(localDate(date.getTime())); setOpen(false); }} />
+      <Suspense fallback={<output className="calendar-loading">正在加载日历…</output>}>
+        <Calendar mode="single" required selected={asDate(value)} defaultMonth={asDate(value)} startMonth={asDate(min)} endMonth={last}
+          disabled={[{ before: asDate(min) }, { after: last }, ...(weekendsOnly ? [{ dayOfWeek: [1, 2, 3, 4, 5] }] : [])]} onSelect={date => { onChange(localDate(date.getTime())); setOpen(false); }} />
+      </Suspense>
     </PopoverContent>
   </Popover>;
 }

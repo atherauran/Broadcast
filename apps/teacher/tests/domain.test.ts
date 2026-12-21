@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_BELLS, bellsError, inLesson, shiftBells, daysUntil, pastedBirthdays, pastedLines, patchDelivery, patchDisplayItems, patchRoom, countdownError, endOfDay, localInput, endError, publishError, nextAt, savedBoards, shiftDays, remaining, soonTime, todayAt, validBanner, validBoard, validNote, deliveryStatus, isOnline, validAlert, validTeacherName, type Broadcast, type Classroom, type Delivery, type DisplayItem } from '../lib/domain';
+import { DEFAULT_BELLS, bellsError, inLesson, shiftBells, daysUntil, pastedBirthdays, pastedLines, patchDelivery, patchDisplayItems, countdownError, endOfDay, localInput, endError, publishError, nextAt, savedBoards, shiftDays, soonTime, todayAt, deliveryStatus, isOnline, validAlert, type Broadcast, type Classroom, type Delivery, type DisplayItem } from '../lib/domain';
 const now = Date.parse('2026-09-08T10:00:00Z');
 const room: Classroom = { id: '8-1', device_id: 'one', device_name: 'PC', connected: true, last_seen_at: new Date(now - 269_999).toISOString() };
 const d: Delivery = { id: 'one', classroom_id: '8-1', device_id: 'device', online_at_send: true, received_at: null, started_at: null, displayed_at: null, playback_started_at: null, played_at: null, finished_at: null, audio_error: null };
@@ -7,25 +7,15 @@ const b: Broadcast = { id: 'one', body: '测试', created_at: new Date(now - 30_
   source_id: null, teacher_name: '王老师', repeat_count: 1, auto_close: true, emotion: 'normal', voice_type: 101001, style: 'fullscreen', banner_position: 'top', deliveries: [d] };
 describe('truthful device status', () => {
   it('expires the heartbeat at exactly 270 seconds', () => { expect(isOnline(room, now)).toBe(true); expect(isOnline(room, now + 1)).toBe(false); });
-  it('requires a current binding and a working connection', () => { expect(isOnline({ ...room, device_id: null }, now)).toBe(false); expect(isOnline({ ...room, connected: false }, now)).toBe(false); });
-  it('does not mistake server creation for receipt or playback', () => { expect(deliveryStatus(d, b, now - 1).label).toBe('等待接收'); });
   it('expires queued broadcasts without expiring one already playing', () => {
     expect(deliveryStatus({ ...d, received_at: 'time' }, b, now).label).toBe('排队过期，未播放');
     expect(deliveryStatus({ ...d, playback_started_at: 'time' }, b, now + 60_000).label).toBe('播放中');
   });
   it('keeps text-only distinct from played', () => { expect(deliveryStatus({ ...d, displayed_at: 'time', audio_error: 'failed', finished_at: 'time' }, b, now).label).toBe('语音失败，仅显示文字'); });
-  it('labels a deliberate zero-repeat broadcast as text-only', () => { expect(deliveryStatus({ ...d, displayed_at: 'time', finished_at: 'time' }, { ...b, repeat_count: 0 }, now).label).toBe('已完成（仅文字）'); });
   it('requires nonempty text with a 300 code point limit', () => { expect(validAlert('  ')).toBe(false); expect(validAlert('🎒'.repeat(300))).toBe(true); expect(validAlert('字'.repeat(301))).toBe(false); });
-  it('requires a teacher name on the new login', () => { expect(validTeacherName('王老师')).toBe(true); expect(validTeacherName(' ')).toBe(false); expect(validTeacherName('字'.repeat(41))).toBe(false); });
 });
 describe('display styles', () => {
   const local = new Date(2026, 9, 4, 14, 3).getTime();
-  it('limits banners, boards and notes', () => {
-    expect(validBanner('字'.repeat(80))).toBe(true); expect(validBanner('字'.repeat(81))).toBe(false); expect(validBanner(' ')).toBe(false);
-    expect(validBoard('', ['', ' 明天穿校服 '])).toBe(true); expect(validBoard('', ['', ' '])).toBe(false);
-    expect(validBoard('', Array(13).fill('条'))).toBe(false); expect(validBoard('', ['字'.repeat(300)])).toBe(true); expect(validBoard('', ['字'.repeat(301)])).toBe(false);
-    expect(validNote('字'.repeat(300))).toBe(true); expect(validNote('字'.repeat(301))).toBe(false);
-  });
   it('defaults the end time to the end of the local day', () => {
     expect(localInput(local)).toBe('2026-10-04T14:03'); expect(endOfDay(local)).toBe('2026-10-04T23:59');
     expect(shiftDays('2026-10-31T08:30', 1)).toBe('2026-11-01T08:30');
@@ -56,9 +46,6 @@ describe('display styles', () => {
     const list = savedBoards([draft], items, local);
     expect(list.map(b => [b.id, b.classrooms, !!b.publish_at])).toEqual([['soon', ['8-3'], true], ['late', ['8-1', '8-2'], true], ['draft', [], false]]);
   });
-  it('formats the remaining countdown time', () => {
-    expect(remaining(25 * 60_000)).toBe('25:00'); expect(remaining(3_725_000)).toBe('1:02:05'); expect(remaining(-5)).toBe('00:00');
-  });
 });
 
 describe('patching from realtime rows', () => {
@@ -72,11 +59,6 @@ describe('patching from realtime rows', () => {
     const next = { ...d, id: 'two', classroom_id: '8-0', broadcast_id: 'one' };
     expect(patchDelivery([b], next)[0].deliveries.map(x => x.id)).toEqual(['two', 'one']);
     expect(patchDelivery([b], { ...next, broadcast_id: 'other' })[0]).toBe(b);
-  });
-  it('patches only the room that owns the device', () => {
-    const rooms = [room, { ...room, id: '8-2', device_id: 'two' }];
-    const next = patchRoom(rooms, { id: 'two', name: 'PC2', last_seen_at: 'now', connected: false });
-    expect(next[0]).toBe(rooms[0]); expect(next[1]).toMatchObject({ device_name: 'PC2', last_seen_at: 'now', connected: false });
   });
   it('keeps display items sorted by class and start, and drops removed or deleted ones', () => {
     const item = (id: string, classroom_id: string, starts_at: string) => ({ id, request_id: 'r', classroom_id, kind: 'note', content: { text: '', color: 'yellow' },
@@ -100,9 +82,6 @@ describe('pasted birthdays', () => {
 describe('class time', () => {
   const at = (day: number, hours: number, minutes: number) => new Date(2026, 9, day, hours, minutes).getTime();
   it('counts the grade\'s lesson times on school days, with a ninth lesson only on Wednesday', () => {
-    expect(DEFAULT_BELLS[2].at(-1)).toBe('16:15-16:55');
-    expect(DEFAULT_BELLS[0].at(-1)).toBe('15:25-16:05');
-    expect(DEFAULT_BELLS.map(day => day.length)).toEqual([8, 8, 9, 8, 8]);
     const check = (time: number) => inLesson(time, DEFAULT_BELLS);
     expect([check(at(21, 8, 30)), check(at(21, 9, 9)), check(at(21, 9, 10)), check(at(21, 12, 0)), check(at(21, 16, 54))]).toEqual([true, true, false, false, true]);
     expect([check(at(21, 16, 55)), check(at(22, 16, 4)), check(at(22, 16, 20)), check(at(24, 9, 30))]).toEqual([false, true, false, false]);

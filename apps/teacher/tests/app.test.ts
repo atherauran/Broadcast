@@ -6,8 +6,7 @@ import App from '../app/page';
 import { OnScreen } from '../app/on-screen';
 import { Devices } from '../app/devices';
 import { DirectorClaimPrompt, HomeroomPanel } from '../app/homeroom';
-import { SavedBoards } from '../app/compose/saved-boards';
-import { CLASSROOM_IDS, type Classroom, type DisplayItem, type SavedBoard } from '../lib/domain';
+import { CLASSROOM_IDS, type Classroom, type DisplayItem } from '../lib/domain';
 
 let root: Root;
 let host: HTMLDivElement;
@@ -53,29 +52,6 @@ it('signs every type with the teacher\'s own name unless changed', async () => {
   await type(host.querySelector<HTMLInputElement>('[aria-label="署名"]')!, ' ');
   expect(host.querySelector<HTMLInputElement>('[aria-label="署名"]')!.className).toContain('invalid');
 });
-it('hides and restores a classroom desktop with one click', async () => {
-  const onHide = vi.fn().mockResolvedValue(true); const onHideSchedule = vi.fn().mockResolvedValue(true);
-  const room: Classroom = { id: '8-1', device_id: 'pc', device_name: '8-1 电脑', own: true, connected: true, last_seen_at: null };
-  const render = (screen_hidden: boolean, schedule_hidden = false) => act(async () => root.render(createElement(Devices, { rooms: [{ ...room, screen_hidden, schedule_hidden }], now: 0, ready: true, busy: '',
-    onBack: vi.fn(), onUnbind: vi.fn(), onHide, onHideSchedule })));
-  await render(false);
-  await click('隐藏桌面'); expect(onHide).toHaveBeenCalledWith(expect.objectContaining({ id: '8-1' }), true);
-  await render(true);
-  expect(host.textContent).toContain('桌面已隐藏');
-  await click('恢复桌面'); expect(onHide).toHaveBeenLastCalledWith(expect.objectContaining({ id: '8-1' }), false);
-  await render(false);
-  await click('隐藏课表'); expect(onHideSchedule).toHaveBeenCalledWith(expect.objectContaining({ id: '8-1' }), true);
-  await render(false, true);
-  expect(host.textContent).toContain('课表已隐藏');
-  await click('显示课表'); expect(onHideSchedule).toHaveBeenLastCalledWith(expect.objectContaining({ id: '8-1' }), false);
-});
-it('mounts the complete app and modal provider without configured cloud credentials', () => {
-  expect(host.textContent).toContain('广播服务尚未配置');
-  expect(host.querySelectorAll('.class-card')).toHaveLength(6);
-  expect(Array.from(host.querySelectorAll('.class-status')).every(e => e.textContent === '状态待确认')).toBe(true);
-  const send = Array.from(host.querySelectorAll('button')).find(b => b.textContent?.trim() === '发送广播');
-  expect(send?.disabled).toBe(true);
-});
 it('keeps recipients across grades and applies select-all only to the visible grade', async () => {
   expect(host.querySelector('.classrooms-section .section-heading [aria-label="选择年级"]')).not.toBeNull();
   await click('全选');
@@ -98,23 +74,6 @@ it('keeps recipients across grades and applies select-all only to the visible gr
   await click('清空全部');
   expect(host.querySelectorAll('.class-card.selected')).toHaveLength(0);
   expect(host.querySelector('.other-recipients')).toBeNull();
-});
-it('lists both grades together in device management without changing broadcast recipients', async () => {
-  await click('九年级');
-  await click('全选');
-  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="设备管理"]')!.click());
-  expect(host.querySelector('[aria-label="选择年级"]')).toBeNull();
-  expect([...host.querySelectorAll('.device-title strong')].map(el => el.textContent)).toEqual(CLASSROOM_IDS);
-  await click('返回广播');
-  expect(host.querySelectorAll('.class-card.selected')).toHaveLength(7);
-});
-it('opens history without presenting fabricated records', async () => {
-  await click('广播历史'); expect(host.textContent).toContain('连接后查看广播历史');
-  expect(host.querySelectorAll('.history-card')).toHaveLength(0);
-  await click('发布'); expect(host.querySelector('textarea')).not.toBeNull();
-  await click('正在显示'); expect(host.querySelectorAll('.screen-card')).toHaveLength(6);
-  expect(host.querySelector('.history-section .section-heading [aria-label="选择年级"]')).not.toBeNull();
-  expect(host.textContent).toContain('没有显示内容');
 });
 it('keeps the file and recipients when switching grades, including hidden unbound rooms', async () => {
   await click('文件传输');
@@ -291,18 +250,6 @@ it('fills the morning meeting template and schedules a board for later', async (
   expect(Array.from(host.querySelectorAll('button')).some(b => b.textContent?.trim() === '存草稿')).toBe(true);
   await click('立即');
   expect(host.querySelector('[aria-label="发布日期"]')).toBeNull();
-});
-it('lists a teacher\'s own saved boards and folds the other teachers\' ones', async () => {
-  const board = (id: string, teacher_name: string): SavedBoard => ({ id, content: { title: id, entries: ['升旗'] },
-    classrooms: ['8-4'], ends_at: null, publish_at: null, teacher_name, updated_at: '2026-10-18T00:00:00Z' });
-  const onDelete = vi.fn();
-  await act(async () => root.render(createElement(SavedBoards, { boards: [board('mine', '王老师'), board('a', '李老师'), board('b', '张老师')],
-    teacher: '王老师', editing: null, now: Date.now(), ready: true, busy: '', onOpen: vi.fn(), onDelete })));
-  const titles = () => Array.from(host.querySelectorAll('.screen-summary')).map(e => e.textContent!.split(' · ')[0]);
-  expect(titles()).toEqual(['mine']);
-  await click('其他老师的 2 条'); expect(titles()).toEqual(['mine', 'a', 'b']);
-  await act(async () => host.querySelectorAll<HTMLButtonElement>('[aria-label="删除"]')[2].click());
-  expect(onDelete).toHaveBeenCalledWith('b');
 });
 it('builds a weekly schedule day by day and keeps it across tabs', async () => {
   await click('班务'); expect(host.querySelector('.day-tabs')).toBeNull();

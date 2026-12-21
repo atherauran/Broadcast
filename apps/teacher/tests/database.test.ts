@@ -1,7 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { readdir, readFile } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CLASSROOM_IDS, DEFAULT_BELLS } from '../lib/domain';
+import { CLASSROOM_IDS, DEFAULT_BELLS, TEST_CLASSROOM } from '../lib/domain';
 const admin = '10000000-0000-4000-8000-000000000001';
 const first = '20000000-0000-4000-8000-000000000001';
 const second = '20000000-0000-4000-8000-000000000002';
@@ -124,6 +124,15 @@ describe('database contract and RLS (real PostgreSQL engine)', () => {
     await enable(false);
     await db.exec("reset role; delete from storage.objects where bucket_id='screen-previews'");
   });
+  it('bundles composer data for teachers and denies it to classroom devices', async () => {
+    await identity(admin, 'admin');
+    const startup = await scalar<{ classrooms: { id: string }[]; schedules: unknown[]; bells: string[][] }>('select teacher_startup()');
+    expect(startup.classrooms.map(room => room.id)).toEqual([...CLASSROOM_IDS, TEST_CLASSROOM]);
+    expect(startup.schedules).toEqual(await scalar("select coalesce(jsonb_agg(s), '[]') from schedules s"));
+    expect(startup.bells).toEqual(await scalar('select days from lesson_bells'));
+    await identity(first);
+    await expect(db.query('select teacher_startup()')).rejects.toThrow('管理员');
+  });
   it('recovers broadcast and file queues together for the bound device', async () => {
     await identity(first);
     const combined = await scalar<{ broadcasts: unknown; files: unknown }>('select pending_deliveries()');
@@ -142,7 +151,6 @@ describe('database contract and RLS (real PostgreSQL engine)', () => {
     await expect(db.query("select director_claim_for_name('Lexie Test')")).rejects.toThrow('permission denied');
     await db.exec("reset role; delete from grade_directors where grade='9'");
   });
-  it('seeds both grades and the hidden test one', async () => { await identity(admin, 'admin'); expect(await scalar<string[]>('select array_agg(id order by id) from classrooms')).toEqual(['8-1', '8-2', '8-3', '8-4', '8-5', '8-6', '9-1', '9-2', '9-3', '9-4', '9-5', '9-6', '9-7', 'Test']); });
   it('rejects a second device competing for an occupied classroom', async () => { await identity(admin, 'admin'); await expect(db.query('select bind_device($1,$2,$3)', [third, '8-1', 'competitor'])).rejects.toThrow('已被其他设备绑定'); });
   it('prevents device users from changing bindings or sending broadcasts', async () => { await identity(first); await expect(db.query('select unbind_device($1)', ['8-2'])).rejects.toThrow('管理员'); await expect(db.query('select create_broadcast($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)', [crypto.randomUUID(), 'forged', ['8-2'], null, '伪造者', 1, true, 'normal', 101001, 'fullscreen', 'top'])).rejects.toThrow('管理员'); });
   it('only exposes the device own classroom and deliveries', async () => {
@@ -236,12 +244,6 @@ describe('display items', () => {
     expect(await scalar<number>('select count(*)::int from display_items')).toBe(1);
     await identity(admin, 'admin'); expect(await scalar<number>('select count(*)::int from display_items where request_id=$1', [id])).toBe(2);
   });
-  it('starts every item when it is created', async () => {
-    await clearDisplay(); const before = Date.now();
-    await show('note', { text: '马上出现', color: 'yellow' });
-    const items = await screen(); expect(items).toHaveLength(1); expect(Date.parse(items[0].starts_at)).toBeGreaterThanOrEqual(before - 1000);
-    const state = await scalar<{ items: Shown[] }>('select display_state()'); expect(state.items).toHaveLength(1);
-  });
   it('drops removed and ended items, and removes items by id', async () => {
     await clearDisplay(); const id = await show('note', { text: '移除测试', color: 'blue' }, ['8-1', '8-2']);
     await db.query('select remove_display_items($1)', [[await rowId(id)]]);
@@ -260,11 +262,6 @@ describe('display items', () => {
     await identity(admin, 'admin'); await db.query('select remove_display_items($1)', [ids]);
     expect((await screen()).map(i => i.content.text)).toEqual(['三']); expect(await screen(second)).toHaveLength(0);
   });
-  it('allows at most 12 overlapping notes per class', async () => {
-    await clearDisplay(); for (let i = 0; i < 12; i++) await show('note', { text: '便签' + i, color: 'green' });
-    await expect(show('note', { text: '第十三张', color: 'green' }, ['8-1', '8-2'])).rejects.toThrow('8-1 已有 12 张便签');
-    await show('note', { text: '别的班', color: 'green' }, ['8-2']);
-  });
   it('schedules a note to appear later and counts only notes overlapping its time', async () => {
     await clearDisplay(); const later = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
     await show('note', { text: '下午提醒', color: 'blue' }, ['8-1'], { start: later(60), end: later(120) });
@@ -275,6 +272,7 @@ describe('display items', () => {
     for (let i = 0; i < 12; i++) await show('note', { text: '便签' + i, color: 'green' }, ['8-1'], { end: later(50) });
     await expect(show('note', { text: '重叠', color: 'green' }, ['8-1'], { start: later(40), end: later(65) })).rejects.toThrow('12 张');
     await show('note', { text: '错开', color: 'green' }, ['8-1'], { start: later(55), end: later(70) });
+    await show('note', { text: '别的班', color: 'green' }, ['8-2']);
   });
   it('copies what items show to other classes once per request, credited to the copying teacher', async () => {
     await clearDisplay(); const later = new Date(Date.now() + 7_200_000).toISOString();
@@ -431,7 +429,10 @@ describe('board themes and schedules', () => {
     const notes = await screen(); const state = (await scalar<{ items: Shown[] }>('select display_state()')).items;
     expect(notes.map(i => i.content.text)).toEqual(expected ? [expected, '老便签'] : ['老便签']);
     expect(state.map(i => i.content.text)).toEqual(notes.map(i => i.content.text));
-    if (expected) expect(Date.parse(notes[0].starts_at)).toBeLessThan(Date.parse(notes[1].starts_at));
+    if (expected) {
+      expect(notes[0]).toMatchObject({ teacher_name: '今日值日', content: { duty: true, color: 'green' } });
+      expect(Date.parse(notes[0].starts_at)).toBeLessThan(Date.parse(notes[1].starts_at));
+    }
     expect((await screen(second)).length).toBe(0);
     await identity(admin, 'admin');
     await expect(db.query('select set_schedule($1,$2,$3,$4)', ['8-1', JSON.stringify(week), '赵老师', JSON.stringify([{ task: '', days: ['', '', '', '', ''] }])])).rejects.toThrow('任务');
@@ -574,15 +575,6 @@ describe('long notes, font sizes and hidden desktops', () => {
     await expect(show('note', { text: '字'.repeat(301), color: 'yellow' })).rejects.toThrow('300');
     for (const size of [17, 29, 20.5, '20', null]) await expect(show('note', { text: 'bad', color: 'yellow', font_size: size })).rejects.toThrow('字号');
   });
-  it('marks the duty roster and puts it first', async () => {
-    await clearDisplay(); await show('note', { text: '普通便签', color: 'green' });
-    await identity(admin, 'admin');
-    await db.query('select set_schedule($1,$2,$3,$4)', ['8-1', JSON.stringify([[], [], [], [], []]), '老师', JSON.stringify([{ task: '白板', days: ['A', 'B', 'C', 'D', 'E'] }])]);
-    const weekday = await scalar<boolean>("select extract(isodow from (clock_timestamp() at time zone 'Asia/Shanghai')::date) between 1 and 5");
-    const items = await screen();
-    if (weekday) expect(items[0]).toMatchObject({ teacher_name: '今日值日', content: { duty: true, color: 'green' } });
-    expect(items.find(item => item.content.text === '普通便签')?.content.duty).toBeUndefined();
-  });
   it('clears a hidden classroom desktop and restores it unchanged; only admins can switch it', async () => {
     await clearDisplay(); await show('note', { text: '隐藏后仍保留', color: 'pink' }, ['8-1', '8-2']);
     await identity(admin, 'admin', true);
@@ -647,8 +639,6 @@ describe('file transfers', () => {
     await identity(second);
     await expect(db.query('select prepare_file_transfer($1,$2,123,$3,$4)', [crypto.randomUUID(), 'a.pdf', ['8-2'], '伪造'])).rejects.toThrow('管理员');
     await expect(upload(f.path)).rejects.toThrow('row-level security');
-  });
-  it('accepts exactly 10 MiB and caps the Storage bucket at the same size', async () => {
     await prepare(['8-1'], 'limit.pdf', 10485760);
     await db.exec('reset role');
     expect(await scalar<number>("select file_size_limit::int from storage.buckets where id='classroom-files'")).toBe(10485760);

@@ -1,4 +1,4 @@
-import { loadOcr, readImage, type OcrLine } from './ocr';
+import type { OcrLine } from './ocr';
 
 type Job = { resolve: (lines: OcrLine[]) => void; reject: (error: Error) => void; reading: () => void };
 let worker: Worker | null = null;
@@ -8,6 +8,7 @@ const jobs = new Map<number, Job>();
 // Keep one worker and its models for later photos. The fallback supports browsers without workers.
 export async function recognizePhoto(file: File, reading: () => void): Promise<OcrLine[]> {
   if (typeof Worker === 'undefined') {
+    const { loadOcr, readImage } = await import('./ocr');
     const read = await loadOcr();
     reading();
     return read(await readImage(file));

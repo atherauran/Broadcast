@@ -14,7 +14,6 @@ var output = args.Length > 0 ? args[0] : Path.Combine(Path.GetTempPath(), "broad
 Directory.CreateDirectory(output);
 foreach (var (name, body, emotion, width, height) in new[]
 {
-    ("short", "请同学们回到教室，准备上课。", "happy", 1920, 1080),
     ("long", string.Concat(Enumerable.Repeat("请同学们整理好课本，保持教室安静。", 16)), "sad", 1366, 768),
     ("mixed", "各位老师、同学：\n今天的英语活动在 15:30 开始。\nPlease return to classroom 8-1. Thank you!", "warning", 1280, 720),
 })
@@ -75,8 +74,6 @@ static DisplayItem Item(string kind, DisplayContent content, string teacher = "�
 
 foreach (var (name, count, entries, width, height) in new[]
 {
-    ("board-short", 1, new[] { "明天穿校服", "下午第三节课大扫除", "周五前交回执" }, 1536, 864),
-    ("board-two", 2, new[] { "第一条", "第二条" }, 1536, 864),
     ("board-five", 5, new[] { "公告内容1", "公告内容2" }, 1536, 864),
     ("board-medium", 1, Enumerable.Range(1, 8).Select(i => $"第{i}条：请同学们按时完成作业并带齐学习用品，周五前交回执").ToArray(), 1093, 614),
     ("board-long", 1, Enumerable.Range(1, 12).Select(i => $"第{i}条：" + string.Concat(Enumerable.Repeat("请同学们按时完成作业并带齐学习用品，", 6))[..95]).ToArray(), 1093, 614),

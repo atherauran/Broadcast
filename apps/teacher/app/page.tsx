@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { RealtimePostgresChangesPayload, Session } from '@supabase/supabase-js';
 import { useRegisterSW } from 'virtual:pwa-register/react';
-import { ArrowUpRight, ChevronLeft, ChevronRight, AudioLines, Cake, CalendarDays, Clock3, FileUp, LogOut, MessageSquareText, MonitorPlay, Monitor, Radio, Settings2, WifiOff, X } from 'lucide-react';
+import { ArrowUpRight, AudioLines, Cake, CalendarDays, Clock3, FileUp, LogOut, MessageSquareText, MonitorPlay, Monitor, Radio, Settings2, WifiOff, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogTitle } from '@/components/ui/alert-dialog';
-import { adminEmail, claimDirector, claimHomeroom, configured, getBirthdays, getBoardDrafts, getClassrooms, getFeedback, getFileHistory, getHistory, getBells, getOverview, getSchedules, getSubjects, homeroomEmail, maintainerEmail, once, rpc, sendFile, supabase } from '@/lib/api';
+import { adminEmail, claimDirector, claimHomeroom, configured, getBirthdays, getBoardDrafts, getClassrooms, getFeedback, getFileHistory, getHistory, getOverview, getStartup, getSubjects, homeroomEmail, maintainerEmail, once, rpc, sendFile, supabase } from '@/lib/api';
 import { serverNow, setTickRate, syncClock, useNow } from '@/lib/clock';
 import type { FileTransfer } from '@/lib/files';
 import { CLASSROOM_IDS, DEFAULT_BELLS, SUBJECTS, TEST_CLASSROOM, boardEntries, inLesson, localDate, endOfDay, localInput, broadcastPaused, patchBirthdays, patchBoardDrafts, patchDelivery, patchDisplayItems, patchRoom, patchSchedule, savedBoards,
@@ -28,55 +28,12 @@ import { ClaimPrompt, DirectorClaimPrompt, GradePanel, HomeroomPanel } from './h
 const emptyRooms: Classroom[] = CLASSROOM_IDS.map(id => ({ id, device_id: null, device_name: null, connected: false, last_seen_at: null }));
 // Re-renders only its own subtree on each clock tick, so the rest of the page does not.
 function Clocked({ children }: { children: (now: number) => ReactNode }) { return <>{children(useNow())}</>; }
-function HeaderScroller({ children }: { children: ReactNode }) {
-  const scroll = useRef<HTMLDivElement>(null);
-  const destination = useRef<number | null>(null);
-  const [edges, setEdges] = useState({ overflow: false, left: false, right: false });
-  useEffect(() => {
-    const element = scroll.current!;
-    const update = () => {
-      const overflow = element.scrollWidth > element.parentElement!.clientWidth + 1;
-      setEdges({
-        overflow,
-        left: overflow && element.scrollLeft > 1,
-        right: overflow && element.scrollLeft + element.clientWidth < element.scrollWidth - 1,
-      });
-    };
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
-    observer?.observe(element);
-    observer?.observe(element.parentElement!);
-    for (const child of element.children) observer?.observe(child);
-    window.addEventListener('resize', update);
-    element.addEventListener('scroll', update, { passive: true });
-    update();
-    return () => { observer?.disconnect(); window.removeEventListener('resize', update); element.removeEventListener('scroll', update); };
-  }, []);
-  // Arrow visibility changes the viewport width. Reapply the target after that layout change.
-  useLayoutEffect(() => {
-    const element = scroll.current;
-    if (!element || destination.current === null) return;
-    element.scrollLeft = destination.current < 0 ? 0 : element.scrollWidth;
-    if (destination.current < 0 ? !edges.left : !edges.right) destination.current = null;
-  }, [edges.left, edges.right]);
-  const move = (direction: number) => {
-    const element = scroll.current;
-    if (!element) return;
-    destination.current = direction;
-    element.scrollLeft = direction < 0 ? 0 : element.scrollWidth;
-  };
-  return <header className={"header-wrap" + (edges.left ? " has-left" : "") + (edges.right ? " has-right" : "")}>
-    <div className="app-header" ref={scroll}>{children}</div>
-    {edges.left && <button className="header-scroll-arrow left" aria-label="向左滚动导航栏" onClick={() => move(-1)}><ChevronLeft size={18} /></button>}
-    {edges.right && <button className="header-scroll-arrow right" aria-label="向右滚动导航栏" onClick={() => move(1)}><ChevronRight size={18} /></button>}
-  </header>;
-}
 function LoadingIndicator() {
   return <span className="loading-indicator" aria-hidden="true"><Radio size={22} strokeWidth={1.8} /></span>;
 }
 const message = (error: unknown) => error instanceof Error ? error.message : '操作未完成，请重试';
 const teacherKey = 'broadcast-teacher-session-v2';
 const rememberedTeacher = () => localStorage.getItem(teacherKey)?.trim() || '';
-const introKey = 'broadcast-feedback-intro';
 const claimSeenKey = 'broadcast-homeroom-claimed-seen';
 // The newest feedback activity each teacher name has seen in this browser.
 const seenKey = 'broadcast-feedback-seen';
@@ -112,7 +69,6 @@ export default function App() {
   const [feedback, setFeedback] = useState<Feedback[] | null>(null);
   const [feedbackOpen, setFeedbackOpen] = useState<{ focus: string | null } | null>(null);
   const [seenMap, setSeenMap] = useState(readSeen);
-  const [intro, setIntro] = useState(() => !localStorage.getItem(introKey));
   const [tab, setTab] = useState<'send' | 'screen' | 'history' | 'files' | 'class' | 'devices' | 'previews'>('send');
   const [classroom, setClassroom] = useState(() => localStorage.getItem('broadcast-schedule-class') || '');
   const [classSection, setClassSection] = useState<'schedule' | 'birthdays'>('schedule');
@@ -127,22 +83,25 @@ export default function App() {
   const [busy, setBusy] = useState('');
   // A fullscreen send during a lesson waits for the teacher's confirmation.
   const [confirmLesson, setConfirmLesson] = useState(false);
-  const [live, setLive] = useState(false);
+  const [liveUser, setLiveUser] = useState<string | null>(null);
   const [network, setNetwork] = useState(navigator.onLine);
   const [slow, setSlow] = useState(false);
-  const [roomsLoaded, setRoomsLoaded] = useState(false);
   const [initialLoaded, setInitialLoaded] = useState<string | null>(null);
   const [filesLoaded, setFilesLoaded] = useState<string | null>(null);
   const filesLoadedRef = useRef<string | null>(null);
   const firstFiles = useRef<Promise<void> | null>(null);
   const [overviewLoaded, setOverviewLoaded] = useState<string | null>(null);
-  const [secondaryLoaded, setSecondaryLoaded] = useState<string | null>(null);
+  const [historyLoaded, setHistoryLoaded] = useState<string | null>(null);
+  const [boardsLoaded, setBoardsLoaded] = useState<string | null>(null);
+  const [classLoaded, setClassLoaded] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [homeroomLoaded, setHomeroomLoaded] = useState<string | null>(null);
   const [retryLoad, setRetryLoad] = useState(0);
   const generation = useRef(0);
   const historyRef = useRef(history);
   const sw = useRegisterSW();
   const userId = session?.user.id;
+  const live = !!userId && liveUser === userId;
   const maintainer = session?.user.app_metadata.maintainer === true;
 
   useEffect(() => {
@@ -159,12 +118,16 @@ export default function App() {
       }
       setSession(data.session); setAuthReady(true);
     });
-    const { data } = supabase.auth.onAuthStateChange((_event, current) => { setSession(current); setAuthReady(true); if (!current) setLive(false); });
+    const { data } = supabase.auth.onAuthStateChange((event, current) => {
+      if (event === 'INITIAL_SESSION') return;
+      setSession(current); setAuthReady(true);
+      if (!current) setLiveUser(null);
+    });
     return () => { mounted = false; data.subscription.unsubscribe(); };
   }, []);
   useEffect(() => {
     const online = () => setNetwork(true);
-    const offline = () => { setNetwork(false); setLive(false); };
+    const offline = () => { setNetwork(false); setLiveUser(null); };
     window.addEventListener('online', online); window.addEventListener('offline', offline);
     return () => { window.removeEventListener('online', online); window.removeEventListener('offline', offline); };
   }, []);
@@ -181,7 +144,6 @@ export default function App() {
     if (current !== generation.current) return;
     syncClock(result.server_now);
     setRooms(result.classrooms);
-    setRoomsLoaded(true);
   }, []);
   const refreshFeedback = useCallback(async () => {
     const current = generation.current;
@@ -206,11 +168,12 @@ export default function App() {
   useEffect(() => {
     if (!userId || !supabase || !network) return;
     let disposed = false;
-    let buffering = true;
-    const pendingEvents: Array<() => void> = [];
+    const pendingEvents = new Map<string, Array<() => void>>();
     type Change = RealtimePostgresChangesPayload<Record<string, unknown>>;
-    const defer = (handler: (payload: Change) => void) => (payload: Change) => {
-      if (buffering) pendingEvents.push(() => handler(payload));
+    const defer = (key: string, handler: (payload: Change) => void) => (payload: Change) => {
+      if (disposed) return;
+      const pending = pendingEvents.get(key);
+      if (pending) pending.push(() => handler(payload));
       else handler(payload);
     };
     const refreshes = new Map<string, { timer?: number; dirty: boolean }>();
@@ -231,78 +194,77 @@ export default function App() {
     // Deliveries of a broadcast this page has not loaded yet wait here while its history is fetched once.
     const loading = new Map<string, DeliveryRow[]>();
     const apply = <T,>(request: Promise<T>, set: (value: T) => void) => request.then(value => { if (!disposed) set(value); });
-    // Buffer live events until the snapshot has been applied, then replay them in order.
-    let pendingLoad: Promise<boolean> | null = null;
-    const load = (): Promise<boolean> => {
+    // Each snapshot delays only the events that could overwrite it.
+    const snapshot = async (key: string, request: Promise<unknown>, ready?: (id: string) => void) => {
+      const events: Array<() => void> = [];
+      pendingEvents.set(key, events);
+      try {
+        await request;
+        if (!disposed) ready?.(userId);
+      } catch (error) {
+        if (!disposed) { setLoadFailed(true); setError(message(error)); }
+      } finally {
+        pendingEvents.delete(key);
+        if (!disposed) events.forEach(event => event());
+      }
+    };
+    let pendingLoad: Promise<void> | null = null;
+    const load = () => {
       if (pendingLoad) return pendingLoad;
-      buffering = true;
-      pendingLoad = (async () => {
-        try {
-          const essential = [refreshRooms(), apply(getSchedules(), setSchedules), apply(getBells(), setBells)];
-          const secondary = [
-            refreshOverview(),
-            ...(filesLoadedRef.current === userId ? [refreshFiles()] : []),
-            apply(getHistory(), items => { mergeHistory(items); setHasMore(items.length === 20); }),
-            apply(getBoardDrafts(), setBoardDrafts), apply(getBirthdays(), setBirthdays),
-            apply(getFeedback(), setFeedback), apply(getSubjects(), setSubjects),
-          ];
-          const primaryDone = Promise.allSettled(essential).then(results => {
-            const failure = results.find(result => result.status === 'rejected');
-            if (failure?.status === 'rejected') throw failure.reason;
-            if (!disposed) setInitialLoaded(userId);
-          });
-          const secondaryDone = Promise.allSettled(secondary).then(results => {
-            const failure = results.find(result => result.status === 'rejected');
-            if (failure?.status === 'rejected') throw failure.reason;
-            if (!disposed) setSecondaryLoaded(userId);
-          });
-          const results = await Promise.allSettled([primaryDone, secondaryDone]);
-          const failure = results.find(result => result.status === 'rejected');
-          if (failure?.status === 'rejected') throw failure.reason;
-          return true;
-        } catch (e) {
-          if (!disposed) { setError(message(e)); setLive(false); }
-          return false;
-        } finally {
-          buffering = false;
-          pendingLoad = null;
-          if (!disposed) pendingEvents.splice(0).forEach(event => event());
-        }
-      })();
+      pendingLoad = Promise.all([
+        snapshot('startup', apply(getStartup(), data => {
+          syncClock(data.server_now);
+          setRooms(data.classrooms);
+          setSchedules(data.schedules);
+          setBells(data.bells);
+        }), setInitialLoaded),
+        snapshot('overview', refreshOverview()),
+        snapshot('history', apply(getHistory(), items => {
+          mergeHistory(items);
+          setHasMore(previous => historyRef.current.length > 20 ? previous : items.length === 20);
+        }), setHistoryLoaded),
+        snapshot('boards', apply(getBoardDrafts(), setBoardDrafts), setBoardsLoaded),
+        snapshot('class', apply(Promise.all([getBirthdays(), getSubjects()]), ([lists, catalog]) => {
+          setBirthdays(lists);
+          setSubjects(catalog);
+        }), setClassLoaded),
+        snapshot('feedback', refreshFeedback()),
+        ...(filesLoadedRef.current === userId ? [snapshot('files', refreshFiles())] : []),
+      ]).then(() => { pendingLoad = null; });
       return pendingLoad;
     };
-    // Start fetching while Realtime connects. Reconcile after it subscribes to cover that gap.
-    const first = load();
+    // Subscribe first when the socket is fast. Fall back to HTTP promptly when it is slow or blocked.
+    const fallback = window.setTimeout(() => { void load(); }, 200);
     const invalidateRequests = () => {
       generation.current++;
       if (firstFiles.current) { filesLoadedRef.current = null; firstFiles.current = null; }
     };
-    const channel = supabase.channel('teacher-status')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'file_transfers' }, defer(payload => { if (filesLoadedRef.current === userId) { const id = (payload.new as { id: string }).id; coalesce('file:' + id, async () => { await firstFiles.current; await refreshFiles(id); }); } }))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'file_deliveries' }, defer(payload => { if (filesLoadedRef.current === userId) { const id = (payload.new as { transfer_id: string }).transfer_id; coalesce('file:' + id, async () => { await firstFiles.current; await refreshFiles(id); }); } }))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'devices' }, defer(payload => {
+    const channel = supabase.channel('teacher-status-' + crypto.randomUUID())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'file_transfers' }, defer('files', payload => { if (filesLoadedRef.current === userId && payload.eventType !== 'DELETE') { const id = (payload.new as { id: string }).id; coalesce('file:' + id, async () => { await firstFiles.current; await refreshFiles(id); }); } }))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'file_deliveries' }, defer('files', payload => { if (filesLoadedRef.current === userId && payload.eventType !== 'DELETE') { const id = (payload.new as { transfer_id: string }).transfer_id; coalesce('file:' + id, async () => { await firstFiles.current; await refreshFiles(id); }); } }))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'devices' }, defer('startup', payload => {
         if (payload.eventType !== 'DELETE') setRooms(old => patchRoom(old, payload.new as Parameters<typeof patchRoom>[1]));
       }))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'classrooms' }, defer(() => coalesce('rooms', refreshRooms)))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'display_items' }, defer(payload => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'classrooms' }, defer('startup', () => coalesce('rooms', refreshRooms)))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'display_items' }, defer('overview', payload => {
         const removal = payload.eventType === 'DELETE';
         setOverview(old => patchDisplayItems(old, removal, (removal ? payload.old : payload.new) as DisplayRow));
       }))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'board_drafts' }, defer(payload => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'board_drafts' }, defer('boards', payload => {
         const removal = payload.eventType === 'DELETE';
         setBoardDrafts(old => patchBoardDrafts(old, removal, (removal ? payload.old : payload.new) as BoardDraftRow));
       }))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'schedules' }, defer(payload => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'schedules' }, defer('startup', payload => {
         if (payload.eventType !== 'DELETE') setSchedules(old => patchSchedule(old, payload.new as unknown as Schedule));
       }))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'subjects' }, defer(() => { void apply(getSubjects(), setSubjects).catch(e => { if (!disposed) setError(message(e)); }); }))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'lesson_bells' }, defer(() => { void apply(getBells(), setBells).catch(e => { if (!disposed) setError(message(e)); }); }))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'birthdays' }, defer(payload => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'subjects' }, defer('class', () => coalesce('subjects', () => apply(getSubjects(), setSubjects))))
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'lesson_bells' }, defer('startup', payload => setBells((payload.new as { days: Bells }).days)))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'birthdays' }, defer('class', payload => {
         if (payload.eventType !== 'DELETE') setBirthdays(old => patchBirthdays(old, payload.new as unknown as BirthdayList));
       }))
       // Comments touch their feedback row too, so this one table covers all feedback activity.
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'feedback' }, defer(() => { void refreshFeedback().catch(e => setError(message(e))); }))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'deliveries' }, defer(payload => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'feedback' }, defer('feedback', () => coalesce('feedback', refreshFeedback)))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'deliveries' }, defer('history', payload => {
         if (payload.eventType === 'DELETE') return;
         const row = payload.new as unknown as DeliveryRow;
         const id = row.broadcast_id;
@@ -318,13 +280,15 @@ export default function App() {
       }))
       .subscribe(status => {
         if (disposed) return;
-        setLive(status === 'SUBSCRIBED');
+        setLiveUser(status === 'SUBSCRIBED' ? userId : null);
         if (status !== 'SUBSCRIBED') return;
-        // Wait for the first snapshot to finish before fetching a fresh one.
-        void first.then(() => { if (!disposed) void load(); });
+        clearTimeout(fallback);
+        // A snapshot already in flight may have missed events before the channel joined.
+        if (pendingLoad) void pendingLoad.then(() => { if (!disposed) void load(); });
+        else void load();
       });
     // A brief switch away keeps the socket alive and misses nothing; a longer one may have lost events, so reload then.
-    let hiddenAt = 0;
+    let hiddenAt = Date.now();
     const resume = () => {
       if (document.visibilityState === 'hidden') hiddenAt = Date.now();
       else if (Date.now() - hiddenAt > 30_000) void load();
@@ -332,6 +296,7 @@ export default function App() {
     document.addEventListener('visibilitychange', resume);
     return () => {
       disposed = true;
+      clearTimeout(fallback);
       invalidateRequests();
       refreshes.forEach(entry => clearTimeout(entry.timer));
       document.removeEventListener('visibilitychange', resume);
@@ -374,15 +339,17 @@ export default function App() {
       const { error } = await supabase!.auth.signOut({ scope: 'local' });
       if (error) throw error;
       localStorage.removeItem(teacherKey);
-      setSelected([]); setGrade('8'); setTeacherName(''); setSignAs(null); setHomeroom(null); setDirectorClaim(null); setHistory([]); setOverview([]); setBoardDrafts([]); setSchedules([]); setWeekDrafts({}); setBirthdays([]); setBirthdayDrafts({}); setRooms(emptyRooms); setRoomsLoaded(false); setInitialLoaded(null); setOverviewLoaded(null); setSecondaryLoaded(null); setFilesLoaded(null); filesLoadedRef.current = null; setHomeroomLoaded(null); setFileHistory([]); setMoreFiles(false); setFeedback(null); setFeedbackOpen(null);
+      setSelected([]); setGrade('8'); setTeacherName(''); setSignAs(null); setHomeroom(null); setDirectorClaim(null); setHistory([]); setOverview([]); setBoardDrafts([]); setSchedules([]); setWeekDrafts({}); setBirthdays([]); setBirthdayDrafts({}); setRooms(emptyRooms); setInitialLoaded(null); setOverviewLoaded(null); setHistoryLoaded(null); setBoardsLoaded(null); setClassLoaded(null); setLoadFailed(false); setFilesLoaded(null); filesLoadedRef.current = null; setHomeroomLoaded(null); setFileHistory([]); setMoreFiles(false); setFeedback(null); setFeedbackOpen(null);
     });
   }
   async function login() {
     if (!validTeacherName(loginName)) { setError('请输入 1–40 字老师姓名'); return; }
     await run('login', async () => {
       // A homeroom teacher who set a password has their own account; everyone else shares one, and the maintainer has theirs.
-      const match = await rpc<{ classroom_id: string; claimed: boolean } | null>('homeroom_for_name', { p_name: loginName });
-      const director = await rpc<string | null>('director_for_name', { p_name: loginName });
+      const [match, director] = await Promise.all([
+        rpc<{ classroom_id: string; claimed: boolean } | null>('homeroom_for_name', { p_name: loginName }),
+        rpc<string | null>('director_for_name', { p_name: loginName }),
+      ]);
       const emails = [...director ? [`director-${director}@broadcast.local`] : [], ...match?.claimed ? [homeroomEmail(match.classroom_id)] : [], adminEmail, maintainerEmail];
       let result!: Awaited<ReturnType<NonNullable<typeof supabase>['auth']['signInWithPassword']>>;
       for (const email of emails) {
@@ -449,10 +416,12 @@ export default function App() {
       if (!live) await Promise.all([getBoardDrafts().then(setBoardDrafts), refreshOverview()]);
     });
   }
-  async function createDisplay(display: 'board' | 'note' | 'countdown', content: object, times: object) {
+  async function createDisplay(display: 'board' | 'note' | 'countdown', content: object, times: object, draftId?: string | null) {
     const classrooms = [...selected].sort();
-    await once('display-attempt', [display, content, times, classrooms, sender], id =>
-      rpc('create_display_item', { p_request: id, p_kind: display, p_classrooms: classrooms, p_content: content, p_teacher_name: sender, ...times }));
+    await once('display-attempt', [display, content, times, classrooms, sender, draftId], async id => {
+      await rpc('create_display_item', { p_request: id, p_kind: display, p_classrooms: classrooms, p_content: content, p_teacher_name: sender, ...times });
+      if (draftId) await rpc('delete_board_draft', { p_id: draftId });
+    });
     if (!live) await refreshOverview().catch(e => setError(message(e)));
   }
   // What takes over the whole classroom screen asks first during a lesson.
@@ -478,11 +447,7 @@ export default function App() {
       } else if (kind === 'board') {
         const b = drafts.board;
         if (b.publishAt) await saveBoard(b.publishAt);
-        else {
-          await createDisplay('board', boardContent(), { p_ends_at: endsAt(b.endAt, serverNow()) });
-          // Published from a saved board, which is no longer needed.
-          if (b.draftId) await rpc('delete_board_draft', { p_id: b.draftId });
-        }
+        else await createDisplay('board', boardContent(), { p_ends_at: endsAt(b.endAt, serverNow()) }, b.draftId);
         patch('board', blankBoard());
       } else if (kind === 'note') {
         const n = drafts.note;
@@ -523,7 +488,6 @@ export default function App() {
   const news = !maintainer && unread && !feedbackOpen ? feedback.filter(item => item.teacher_name === teacherName && item.replied_at && item.replied_at > seen) : [];
   function openFeedback(focus: string | null = null) {
     setFeedbackOpen({ focus });
-    if (intro) { localStorage.setItem(introKey, '1'); setIntro(false); }
   }
   function closeFeedback() { setFeedbackOpen(null); markSeen(latestMark); }
   async function submitFeedback(kind: FeedbackKind, body: string) {
@@ -541,7 +505,7 @@ export default function App() {
   }
 
   // Class status is only known once the class list has loaded; before that every room looks unbound.
-  const known = configured && !!session && live && network && roomsLoaded;
+  const known = configured && !!session && live && network && initialLoaded === userId;
   // A normal connect takes a moment; only warn once it is clearly slow, so the page does not jump.
   useEffect(() => {
     if (known || !userId) return;
@@ -549,6 +513,9 @@ export default function App() {
     return () => { clearTimeout(timer); setSlow(false); };
   }, [known, userId]);
   const ready = configured && !!session && network && validTeacherName(teacherName);
+  function retry() {
+    setError(''); setLoadFailed(false); setLiveUser(null); setRetryLoad(value => value + 1);
+  }
   // The test class, and what was sent only there, exist for the maintainer alone.
   const shown = (id: string) => maintainer || id !== TEST_CLASSROOM;
   const allRooms = rooms.filter(room => shown(room.id));
@@ -560,8 +527,9 @@ export default function App() {
   const visibleOverview = overview.filter(item => shown(item.classroom_id));
   const visibleDrafts = boardDrafts.filter(draft => !draft.classrooms.length || draft.classrooms.some(shown))
     .map(draft => ({ ...draft, classrooms: draft.classrooms.filter(shown) }));
-  const visibleHistory = maintainer ? history
-    : history.map(item => ({ ...item, deliveries: item.deliveries.filter(d => shown(d.classroom_id)) })).filter(item => item.deliveries.length);
+  const visibleHistory = useMemo(() => maintainer ? history : history
+    .map(item => ({ ...item, deliveries: item.deliveries.filter(d => d.classroom_id !== TEST_CLASSROOM) }))
+    .filter(item => item.deliveries.length), [history, maintainer]);
   const latest = visibleHistory.find(b => b.id === latestId);
   const myRoom = rooms.find(room => room.homeroom?.mine);
   const classRoom = rooms.find(room => room.id === adminClassroom);
@@ -577,28 +545,25 @@ export default function App() {
       {network && !error && <LoadingIndicator />}
       <p>{!network ? '网络已断开，请连接网络后重试。' : error || '正在加载…'}</p>
       {(error || !network) && <div className="loading-actions">
-        <Button onClick={() => { setError(''); setRetryLoad(value => value + 1); }}>重试</Button>
+        <Button onClick={retry}>重试</Button>
         <Button variant="outline" onClick={logout}>退出登录</Button>
       </div>}
     </output>
   </main>;
-  const previewRooms = rooms;
   return <div className="app-shell">
-    <HeaderScroller>
+    <header className="app-header">
       <div className="brand"><span className="brand-icon"><Radio size={22} /></span><span>校园广播</span></div>
+      {teacherName && <span className="teacher-chip" title={teacherName}>{teacherName}{myRoom && `（${myRoom.id} 班主任）`}</span>}
       <div className="header-actions">
-        <span className="teacher-chip">{teacherName}{myRoom && `（${myRoom.id} 班主任）`}</span>
-        {previewRooms.length > 0 && <Button variant="ghost" className="header-action" aria-label="屏幕预览" onClick={() => setTab('previews')}><Monitor size={20} />监控</Button>}
-        <Button variant="ghost" className="header-action" aria-label="设备管理" onClick={() => setTab('devices')}><Settings2 size={20} />设备</Button>
+        {session && <Button variant="ghost" className="header-action" aria-label="屏幕预览" onClick={() => setTab('previews')}><Monitor size={20} /><span>监控</span></Button>}
+        <Button variant="ghost" className="header-action" aria-label="设备管理" onClick={() => setTab('devices')}><Settings2 size={20} /><span>设备</span></Button>
         {session && <span className="feedback-anchor">
-          <Button variant="ghost" className="header-action" aria-label="反馈" onClick={() => openFeedback()}><MessageSquareText size={19} />反馈</Button>
+          <Button variant="ghost" className="header-action" aria-label="反馈" onClick={() => openFeedback()}><MessageSquareText size={19} /><span>反馈</span></Button>
           {maintainer && unread && !feedbackOpen && <span className="unread-dot" />}
-          {intro && !news.length && <div className="intro-bubble">遇到问题或者有建议，都可以写在这里
-            <button onClick={() => { localStorage.setItem(introKey, '1'); setIntro(false); }}>知道了</button></div>}
         </span>}
-        {session && <Button variant="ghost" className="header-action" aria-label="退出登录" onClick={logout}><LogOut size={19} />退出</Button>}
+        {session && <Button variant="ghost" className="header-action" aria-label="退出登录" onClick={logout}><LogOut size={19} /><span>退出</span></Button>}
       </div>
-    </HeaderScroller>
+    </header>
     <main className="workspace">
       <nav className="tabs" aria-label="主要导航">
         <button className={tab === 'send' ? 'active' : ''} onClick={() => setTab('send')}><AudioLines size={19} />发布</button>
@@ -610,7 +575,7 @@ export default function App() {
       <div className="status-notices">
         {!configured && <div className="feedback config-notice"><span className="tiny-dot" />广播服务尚未配置，连接后即可使用。</div>}
         {configured && !known && (!network || slow) && <output className="feedback warning"><WifiOff size={17} />{network ? '正在连接，设备状态待确认' : '网络已断开，草稿已保留'}</output>}
-        {error && <div className="feedback error" role="alert">{error}{(secondaryLoaded !== userId || (tab === 'files' && filesLoaded !== userId)) && <Button variant="link" onClick={() => { setError(''); setRetryLoad(value => value + 1); }}>重试</Button>}<button aria-label="关闭提示" onClick={() => setError('')}><X size={17} /></button></div>}
+        {error && <div className="feedback error" role="alert">{error}{(loadFailed || (tab === 'files' && filesLoaded !== userId)) && <Button variant="link" onClick={retry}>重试</Button>}<button aria-label="关闭提示" onClick={() => setError('')}><X size={17} /></button></div>}
         {notice && <div className="feedback info">{notice}<button aria-label="关闭提示" onClick={() => setNotice('')}><X size={17} /></button></div>}
         {sw.needRefresh[0] && <div className="feedback info">有新版本可用<Button variant="link" onClick={() => void sw.updateServiceWorker(true)} disabled={!!busy}>更新应用</Button></div>}
       </div>
@@ -633,7 +598,7 @@ export default function App() {
           })} />}</Clocked>}
         <Clocked>{now => <Compose gradePicker={gradePicker} kind={kind} setKind={setKind} rooms={visibleRooms} known={known} now={now} selected={selected} setSelected={setSelected}
           drafts={drafts} patch={patch} ready={ready} busy={busy} onSubmit={submit} onError={setError}
-          saved={savedBoards(visibleDrafts, visibleOverview, now)} teacherName={teacherName} signAs={signAs ?? teacherName} setSignAs={setSignAs} onSaveDraft={saveDraft} onOpenSaved={openSaved} onDeleteSaved={deleteSaved} savedLoading={configured && secondaryLoaded !== userId} />}</Clocked>
+          saved={kind === 'board' ? savedBoards(visibleDrafts, visibleOverview, now) : []} teacherName={teacherName} signAs={signAs ?? teacherName} setSignAs={setSignAs} onSaveDraft={saveDraft} onOpenSaved={openSaved} onDeleteSaved={deleteSaved} savedLoading={configured && (overviewLoaded !== userId || boardsLoaded !== userId)} />}</Clocked>
         <AlertDialog open={confirmLesson} onOpenChange={setConfirmLesson}>
           <AlertDialogContent className="confirm-card">
             <AlertDialogTitle>现在是上课时间，可能影响当前的课堂进程，您确认要发布吗？</AlertDialogTitle>
@@ -665,8 +630,8 @@ export default function App() {
             rpc('copy_display_items', { p_request: id, p_ids: ids, p_classrooms: classrooms, p_teacher_name: teacherName }));
           if (!live) await refreshOverview();
         })} onError={setError} />}</Clocked>}
-      {tab === 'history' && secondaryLoaded !== userId && configured && <p className="section section-loading muted">正在加载广播历史…</p>}
-      {tab === 'history' && (secondaryLoaded === userId || !configured) && <Clocked>{now => <History history={visibleHistory} expanded={expanded} setExpanded={setExpanded} hasMore={hasMore} canLoad={!busy && ready}
+      {tab === 'history' && historyLoaded !== userId && configured && <p className="section section-loading muted">正在加载广播历史…</p>}
+      {tab === 'history' && (historyLoaded === userId || !configured) && <Clocked>{now => <History history={visibleHistory} expanded={expanded} setExpanded={setExpanded} hasMore={hasMore} canLoad={!busy && ready}
         onLoadMore={() => void run('history', async () => { const items = await getHistory(history.at(-1)!.created_at); mergeHistory(items); setHasMore(items.length === 20); })}
         onResend={resend} rooms={allRooms} known={known} now={now} configured={configured} />}</Clocked>}
       {tab === 'files' && filesLoaded !== userId && configured && <p className="section section-loading muted">正在加载文件传输…</p>}
@@ -680,8 +645,8 @@ export default function App() {
           const id = await sendFile(file, classrooms, teacherName);
           void refreshFiles(id).catch(e => setError(message(e)));
         })} />}</Clocked>}
-      {tab === 'class' && secondaryLoaded !== userId && configured && <p className="section section-loading muted">正在加载班务…</p>}
-      {tab === 'class' && (secondaryLoaded === userId || !configured) && <>
+      {tab === 'class' && classLoaded !== userId && configured && <p className="section section-loading muted">正在加载班务…</p>}
+      {tab === 'class' && (classLoaded === userId || !configured) && <>
         <section className="section">
           <div className="section-heading grade-heading"><h1>班务</h1>
             {gradePicker}
@@ -718,7 +683,7 @@ export default function App() {
             setBirthdays(old => patchBirthdays(old, { classroom_id: classroom, students, teacher_name: teacherName, updated_at: new Date(now).toISOString() }));
           })} />}</Clocked>}
       </>}
-      {tab === 'previews' && <Previews key={userId} rooms={previewRooms} onBack={() => setTab('send')} />}
+      {tab === 'previews' && <Previews key={userId} rooms={allRooms} onBack={() => setTab('send')} />}
       {tab === 'devices' && <Clocked>{now => <Devices rooms={allRooms} now={now} ready={ready} busy={busy} onBack={() => setTab('send')} onHideSchedule={hideSchedule}
         schedules={schedules} onMakeup={maintainer ? (scope, date, weekday) => run('makeup', async () => {
           const changes = await rpc<Record<string, Record<string, number>>>('set_makeup_scope', {

@@ -28,6 +28,8 @@ export async function rpc<T>(name: string, args: Record<string, unknown> = {}): 
   return data as T;
 }
 export const getClassrooms = () => rpc<{ server_now: string; classrooms: Classroom[] }>('classroom_status');
+export const getStartup = () =>
+  rpc<{ server_now: string; classrooms: Classroom[]; schedules: Schedule[]; bells: Bells }>('teacher_startup');
 export const getHistory = (before: string | null = null, id: string | null = null) =>
   rpc<Broadcast[]>('broadcast_history', { p_before: before, p_id: id });
 export const getFileHistory = (before: string | null = null, id: string | null = null) => rpc<FileTransfer[]>('file_transfer_history', { p_before: before, p_id: id });
@@ -49,24 +51,11 @@ export async function sendFile(file: File, classrooms: string[], teacher: string
     throw error;
   });
 }
-export async function getSchedules(): Promise<Schedule[]> {
-  if (!supabase) throw new Error('广播服务尚未配置');
-  // Older servers omit makeup_days. Selecting it explicitly would also break the regular timetable.
-  const { data, error } = await supabase.from('schedules').select('*');
-  if (error) throw new Error(error.message);
-  return data;
-}
 export async function getSubjects(): Promise<Subject[]> {
   if (!supabase) throw new Error('广播服务尚未配置');
   const { data, error } = await supabase.from('subjects').select('id, label, rest, builtin').order('n');
   if (error) throw new Error(error.message);
   return data;
-}
-export async function getBells(): Promise<Bells> {
-  if (!supabase) throw new Error('广播服务尚未配置');
-  const { data, error } = await supabase.from('lesson_bells').select('days').single();
-  if (error) throw new Error(error.message);
-  return data.days;
 }
 export async function getBirthdays(): Promise<BirthdayList[]> {
   if (!supabase) throw new Error('广播服务尚未配置');

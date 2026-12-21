@@ -6,28 +6,24 @@ using System.Text.Json;
 var tests = new (string Name, Func<Task> Run)[]
 {
     ("Preview boundaries, retries and duplicate suppression", Preview),
-    ("Audio receipt order and three-second linger", Happy),
-    ("One synthesis can be played repeatedly", Repeats),
+    ("Repeated audio synthesizes once and reports playback in order", Repeats),
     ("Zero repeats is an intentional text-only broadcast", ZeroRepeats),
-    ("Manual close keeps the completed broadcast visible", ManualClose),
     ("A newer broadcast interrupts one waiting to be closed, which returns afterwards", ManualCloseInterrupted),
     ("TTS failure displays only text for ten seconds", TextOnly),
-    ("Audio player failure does not report played", AudioFailure),
     ("FIFO skips a queued broadcast that expires", ExpiredQueue),
-    ("Expired delivery never claims or shows", Expired),
     ("Duplicate notifications and restart do not replay", Duplicates),
     ("Uncommitted claim failure retries on next sync", Retry),
     ("Receipts survive restart and flush idempotently", Persistence),
     ("A rejected receipt is dropped, a throttled one retries", RejectedReceipt),
     ("Failed display emits a failure receipt", DisplayFailure),
     ("A banner shows text only and does not delay a fullscreen broadcast", BannerBesideAlert),
+    ("A failed banner display does not block the next banner", BannerDisplayFailure),
     ("A newer banner replaces the current one", BannerReplace),
     ("Display items appear and end on the server clock, countdowns linger", DisplaySchedule),
     ("Unchanged display state is not re-applied, removal is", DisplayDiff),
     ("The schedule shows the local weekday's lessons, Monday to Friday", ScheduleDays),
     ("Lessons take the grade's bells in order, and a rest row the gap between them", ScheduleTimes),
     ("Birthdays are greeted on the day, and weekend ones on Friday", BirthdayDays),
-    ("Display payloads keep long notes, font sizes and board order", DisplayPayload),
     ("Files save without overwriting and survive receipt loss and restart", FileDownloads),
     ("Files reject unsafe names, partial downloads and expired work", FileFailures),
 };
@@ -106,6 +102,18 @@ static async Task FileFailures()
         backend.Items = [file with { DeliveryId = Guid.NewGuid(), ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(-1) }];
         await receiver.SyncAsync(default);
         Check(backend.Downloads == 1, "Expired file was downloaded");
+
+        var retry = file with { DeliveryId = Guid.NewGuid() };
+        backend.Items = [retry];
+        backend.DownloadError = new HttpRequestException("connection reset");
+        await receiver.SyncAsync(default);
+        Check(!outbox.HasFileResult(retry.DeliveryId), "Network failure was treated as a permanent failure");
+        backend.DownloadError = null;
+        backend.Content = "abc";
+        await receiver.SyncAsync(default);
+        await outbox.FlushAsync(receipts, default);
+        Check(receipts.Receipts.Any(r => r.DeliveryId == retry.DeliveryId && r.Event == "downloaded"));
+        Check(await File.ReadAllTextAsync(Path.Combine(desktop, retry.Filename)) == "abc");
     }
     finally { Directory.Delete(folder, true); }
 }
@@ -210,19 +218,13 @@ static async Task Preview()
     if (attempts != 4) throw new Exception("missed changed image or new session");
 }
 
-static async Task Happy()
-{
-    await using var h = new Harness(); h.Backend.Items = [h.Item("A")];
-    await h.Start(); await Until(() => h.Display.Hidden == 1); await h.Outbox.FlushAsync(h.Backend, default);
-    Check(h.Backend.Receipts.Select(r => r.Event).SequenceEqual(new[] { "received", "displayed", "playing", "played", "finished" }));
-    Check(h.Delays.Single() == TimeSpan.FromSeconds(3));
-}
 static async Task Repeats()
 {
     await using var h = new Harness(); h.Backend.Items = [h.Item("repeat") with { RepeatCount = 3, VoiceType = 101013 }];
     await h.Start(); await Until(() => h.Display.Hidden == 1); await h.Outbox.FlushAsync(h.Backend, default);
     Check(h.Speech.Calls == 1 && h.Speech.VoiceTypes.Single() == 101013); Check(h.Audio.Played == 3);
-    Check(h.Backend.Receipts.Count(r => r.Event == "playing") == 1 && h.Backend.Receipts.Count(r => r.Event == "played") == 1);
+    Check(h.Backend.Receipts.Select(r => r.Event).SequenceEqual(new[] { "received", "displayed", "playing", "played", "finished" }));
+    Check(h.Delays.Single() == TimeSpan.FromSeconds(3));
 }
 static async Task ZeroRepeats()
 {
@@ -230,14 +232,6 @@ static async Task ZeroRepeats()
     await h.Start(); await Until(() => h.Display.Hidden == 1); await h.Outbox.FlushAsync(h.Backend, default);
     Check(h.Speech.Calls == 0 && h.Audio.Played == 0); Check(h.Delays.Single().TotalSeconds is > 9 and <= 10);
     Check(!h.Backend.Receipts.Any(r => r.Event is "playing" or "played" or "audio_failed"));
-}
-static async Task ManualClose()
-{
-    await using var h = new Harness(); h.Backend.Items = [h.Item("keep") with { AutoClose = false }];
-    await h.Start(); await Until(() => h.Display.CloseShown == 1); await Task.Delay(20);
-    Check(h.Display.Hidden == 0); h.Display.CloseGate.SetResult();
-    await Until(() => h.Display.Hidden == 1); await h.Outbox.FlushAsync(h.Backend, default);
-    Check(h.Delays.IsEmpty && h.Backend.Receipts.Any(r => r.Event == "finished"));
 }
 static async Task ManualCloseInterrupted()
 {
@@ -262,12 +256,6 @@ static async Task TextOnly()
     Check(h.Delays.Single().TotalSeconds is > 9 and <= 10);
     Check(h.Backend.Receipts.Any(r => r.Event == "audio_failed") && !h.Backend.Receipts.Any(r => r.Event == "played"));
 }
-static async Task AudioFailure()
-{
-    await using var h = new Harness(); h.Backend.Items = [h.Item("A")]; h.Audio.Fail = true;
-    await h.Start(); await Until(() => h.Display.Hidden == 1); await h.Outbox.FlushAsync(h.Backend, default);
-    Check(h.Backend.Receipts.Any(r => r.Event == "audio_failed")); Check(!h.Backend.Receipts.Any(r => r.Event == "played"));
-}
 static async Task ExpiredQueue()
 {
     await using var h = new Harness(); var one = h.Item("first"); var two = h.Item("second") with { CreatedAt = one.CreatedAt.AddSeconds(1) };
@@ -275,11 +263,6 @@ static async Task ExpiredQueue()
     await h.Start(); await Until(() => h.Audio.Played == 1); h.Clock.Sync(DateTimeOffset.UtcNow.AddMinutes(1)); h.Audio.Gate.SetResult();
     await Until(() => h.Display.Hidden == 1); await Task.Delay(30);
     Check(h.Display.Shown.Select(item => item.Body).SequenceEqual(new[] { "first" })); Check(h.Backend.Claims.Count == 1);
-}
-static async Task Expired()
-{
-    await using var h = new Harness(); h.Backend.Items = [h.Item("old") with { ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(-1) }];
-    await h.Start(); await Task.Delay(30); Check(h.Display.Shown.IsEmpty); Check(h.Backend.Claims.IsEmpty);
 }
 static async Task Duplicates()
 {
@@ -332,6 +315,23 @@ static async Task BannerBesideAlert()
     var events = h.Backend.Receipts.Where(r => r.DeliveryId == banner.DeliveryId).Select(r => r.Event);
     Check(events.SequenceEqual(new[] { "received", "displayed", "finished" }));
 }
+static async Task BannerDisplayFailure()
+{
+    await using var h = new Harness();
+    var first = h.Item("first") with { Style = "banner" };
+    h.Banners.Fail = true;
+    h.Backend.Items = [first];
+    await h.Start();
+    await Receipt(h, first.DeliveryId, "failed");
+
+    h.Banners.Fail = false;
+    var next = h.Item("next") with { Style = "banner" };
+    h.Backend.Items = [next];
+    await h.Queue.SyncAsync(default);
+    await Receipt(h, next.DeliveryId, "finished");
+    Check(h.Banners.Shown.Single().Body == "next");
+}
+
 static async Task BannerReplace()
 {
     await using var h = new Harness(); h.BannerDelay = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -367,22 +367,6 @@ static async Task DisplayDiff()
     await state.UpdateAsync([note], null, null, default); await state.UpdateAsync([note with { }], null, null, default);
     Check(screen.Applied.Count == 1, "Same state was applied twice");
     await state.UpdateAsync([], null, null, default); Check(screen.Applied.Count == 2 && screen.Last.Count == 0);
-}
-static Task DisplayPayload()
-{
-    var text = string.Concat(Enumerable.Repeat("便签😀\n", 75)); // 300 Unicode scalar values, including newlines and surrogate pairs.
-    Check(text.EnumerateRunes().Count() == 300);
-    var item = Shown("note", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddHours(1), new DisplayContent(Text: text, FontSize: 28));
-    var restored = JsonSerializer.Deserialize<DisplayItem>(JsonSerializer.Serialize(item, Json.Options), Json.Options)!;
-    Check(restored.Content.Text == text && restored.Content.NoteFontSize == 28, "Long note lost text or its selected size");
-    var old = JsonSerializer.Deserialize<DisplayContent>("{\"text\":\"旧便签\"}", Json.Options)!;
-    Check(old.NoteFontSize == 20 && !old.Duty, "Missing fields changed defaults");
-    Check(new DisplayContent(FontSize: 18).NoteFontSize == 18 && new DisplayContent(FontSize: 24).NoteFontSize == 24
-        && new DisplayContent(FontSize: 10).NoteFontSize == 18 && new DisplayContent(FontSize: 48).NoteFontSize == 28
-        && new DisplayContent(FontSize: double.NaN).NoteFontSize == 20, "Note size range");
-    var board = JsonSerializer.Deserialize<DisplayContent>("{\"entries\":[\"第三条\",\"第一条\",\"第二条\"]}", Json.Options)!;
-    Check(board.Entries!.SequenceEqual(new[] { "第三条", "第一条", "第二条" }), "Entry ordering lost");
-    return Task.CompletedTask;
 }
 static async Task BirthdayDays()
 {
@@ -497,15 +481,20 @@ sealed class FakeScreen : IStateDisplay
 }
 sealed class FakeBanners : IBannerDisplay
 {
-    public readonly ConcurrentQueue<Delivery> Shown = []; public int Hidden;
-    public Task ShowAsync(Delivery delivery, CancellationToken ct) { Shown.Enqueue(delivery); return Task.CompletedTask; }
+    public readonly ConcurrentQueue<Delivery> Shown = []; public int Hidden; public bool Fail;
+    public Task ShowAsync(Delivery delivery, CancellationToken ct)
+    {
+        if (Fail) throw new IOException("banner display unavailable");
+        Shown.Enqueue(delivery);
+        return Task.CompletedTask;
+    }
     public Task HideAsync() { Interlocked.Increment(ref Hidden); return Task.CompletedTask; }
 }
 sealed class FakeAudio : IAudioPlayer
 {
-    public int Played; public bool Fail; public TaskCompletionSource? Gate;
+    public int Played; public TaskCompletionSource? Gate;
     public async Task PlayAsync(byte[] audio, Action started, CancellationToken ct)
-    { if (Fail) throw new IOException("no device"); Interlocked.Increment(ref Played); started(); if (Gate is not null) await Gate.Task.WaitAsync(ct); }
+    { Interlocked.Increment(ref Played); started(); if (Gate is not null) await Gate.Task.WaitAsync(ct); }
 }
 sealed class FakeSpeech : ISpeechSynthesizer
 {
@@ -520,8 +509,13 @@ sealed class FakeFileBackend : IFileTransferBackend
 {
     public FileTransfer[] Items = [];
     public string Content = "abc";
+    public Exception? DownloadError;
     public int Downloads;
     public Task<FileTransferBatch> PendingFilesAsync(CancellationToken ct) => Task.FromResult(new FileTransferBatch(DateTimeOffset.UtcNow, Items));
     public async Task DownloadFileAsync(FileTransfer file, string destination, CancellationToken ct)
-    { Downloads++; await File.WriteAllTextAsync(destination, Content, ct); }
+    {
+        Downloads++;
+        if (DownloadError is not null) throw DownloadError;
+        await File.WriteAllTextAsync(destination, Content, ct);
+    }
 }

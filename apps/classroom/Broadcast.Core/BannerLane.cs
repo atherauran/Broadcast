@@ -34,7 +34,8 @@ public sealed class BannerLane(IBackend backend, IBannerDisplay display, Receipt
                 if (!claimed) return;
                 if (_current is not null) await _current.CancelAsync();
                 life = _current = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                await display.ShowAsync(item, ct);
+                try { await display.ShowAsync(item, ct); }
+                catch { _current = null; await display.HideAsync(); throw; }
                 Report("displayed");
             }
             finally { _gate.Release(); }
@@ -43,7 +44,7 @@ public sealed class BannerLane(IBackend backend, IBannerDisplay display, Receipt
             await _gate.WaitAsync(ct);
             try
             {
-                if (_current == life) { await display.HideAsync(); _current = null; }
+                if (_current == life) { _current = null; await display.HideAsync(); }
             }
             finally { _gate.Release(); }
             Report("finished");

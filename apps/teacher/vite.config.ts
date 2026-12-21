@@ -18,9 +18,9 @@ export default defineConfig({
       theme_color: '#2563eb', background_color: '#f5f7fa',
       icons: [192, 512].map(size => ({ src: base + 'icon-' + size + '.png', sizes: size + 'x' + size, type: 'image/png', purpose: 'any' })),
     },
-    workbox: { globPatterns: ['**/*.{js,css,html,svg,png,wav,woff2}'], navigateFallback: base + 'index.html', cleanupOutdatedCaches: true },
+    workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}'], navigateFallback: base + 'index.html', cleanupOutdatedCaches: true },
   })],
   resolve: { alias: { '@': fileURLToPath(new URL('.', import.meta.url)) } },
   css: { postcss: { plugins: [tailwindcss()] } },
-  server: { host: '127.0.0.1', port: 5173, strictPort: true, watch: { usePolling: true } },
+  server: { host: '127.0.0.1', port: 5173, strictPort: true },
 });

@@ -9,7 +9,7 @@ public sealed class RealtimeConnection(BackendClient backend, TimeSpan? keepAliv
 {
     // Supabase closes a socket that goes 25 seconds without a Phoenix heartbeat. The ping is a tiny frame with no database work.
     private static readonly TimeSpan KeepAliveInterval = TimeSpan.FromSeconds(20);
-    private const int RecheckEvery = 2;   // every 40 seconds, so a missed notification is recovered while a 30-second broadcast may still be valid
+    private const int RecheckEvery = 2;   // check for missed notifications every 40 seconds
     private const int StatusEvery = 6;    // every 120 seconds
 
     public async Task RunAsync(Action changed, Action displayChanged, Func<CancellationToken, Task> liveHeartbeat, CancellationToken ct, Action? filesChanged = null, Action? recover = null)
@@ -44,14 +44,15 @@ public sealed class RealtimeConnection(BackendClient backend, TimeSpan? keepAliv
                 access_token = token
             });
             await ready.Task.WaitAsync(TimeSpan.FromSeconds(15), ct);
+            using var timer = new PeriodicTimer(keepAlive ?? KeepAliveInterval);
             await liveHeartbeat(ct);
             (recover ?? changed)();
             var sequence = 0;
             while (!ct.IsCancellationRequested)
             {
-                var delay = Task.Delay(keepAlive ?? KeepAliveInterval, ct);
-                if (await Task.WhenAny(receiveTask, delay) == receiveTask) { await receiveTask; throw new IOException("实时连接已关闭"); }
-                await delay;
+                var tick = timer.WaitForNextTickAsync(ct).AsTask();
+                if (await Task.WhenAny(receiveTask, tick) == receiveTask) { await receiveTask; throw new IOException("实时连接已关闭"); }
+                await tick;
                 var currentToken = await backend.AccessTokenAsync(ct);
                 if (currentToken != token)
                 {
@@ -109,14 +110,14 @@ public sealed class RealtimeConnection(BackendClient backend, TimeSpan? keepAliv
                         if (payload.GetProperty("status").GetString() != "ok") throw new IOException("数据库订阅尚未就绪");
                         ready.TrySetResult();
                     }
-                    if (kind == "postgres_changes")
+                    if (kind != "postgres_changes") continue;
+                    switch (payload.GetProperty("data").GetProperty("table").GetString())
                     {
-                        if (payload.TryGetProperty("data", out var data) && data.TryGetProperty("table", out var table) && table.GetString() is "display_items" or "schedules" or "subjects" or "lesson_bells" or "birthdays" or "classrooms")
-                        {
+                        case "deliveries": changed(); break;
+                        case "file_deliveries": filesChanged?.Invoke(); break;
+                        case "display_items" or "schedules" or "subjects" or "lesson_bells" or "birthdays" or "classrooms":
                             displayChanged();
-                        }
-                        else if (payload.TryGetProperty("data", out var fileData) && fileData.TryGetProperty("table", out var fileTable) && fileTable.GetString() == "file_deliveries") filesChanged?.Invoke();
-                        else changed();
+                            break;
                     }
                 }
             }
