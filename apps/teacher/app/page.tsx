@@ -525,7 +525,7 @@ export default function App() {
   const shown = (id: string) => maintainer || id !== TEST_CLASSROOM;
   const allRooms = rooms.filter(room => shown(room.id));
   const visibleRooms = allRooms.filter(room => gradeOf(room.id) === grade);
-  const gradePicker = <GradePicker grade={grade} busy={busy} onChange={setGrade} />;
+  const gradePicker = { grade, busy, onChange: setGrade };
   const gradeRoom = visibleRooms.find(room => room.manages_grade && room.id !== TEST_CLASSROOM);
   const classIds = visibleRooms.map(room => room.id);
   const adminClassroom = classIds.includes(classroom) ? classroom : '';
@@ -635,7 +635,7 @@ export default function App() {
         </button>}
       </>}
       {tab === 'screen' && configured && overviewLoaded !== userId && <p className="section section-loading muted">正在加载显示内容…</p>}
-      {tab === 'screen' && (overviewLoaded === userId || !configured) && <Clocked>{now => <OnScreen gradePicker={gradePicker} items={visibleOverview} rooms={visibleRooms} classes={allRooms.map(room => room.id)} known={known} now={now} ready={ready} busy={busy}
+      {tab === 'screen' && (overviewLoaded === userId || !configured) && <Clocked>{now => <OnScreen gradePicker={<GradePicker {...gradePicker} />} items={visibleOverview} rooms={visibleRooms} classes={allRooms.map(room => room.id)} known={known} now={now} ready={ready} busy={busy}
         onRemove={ids => run('remove', async () => { await rpc('remove_display_items', { p_ids: ids }); if (!live) await refreshOverview(); })}
         onEdit={(ids, content, ends) => run('edit', async () => {
           await rpc('update_display_items', { p_ids: ids, p_content: content, p_ends_at: ends }); if (!live) await refreshOverview();
@@ -650,7 +650,7 @@ export default function App() {
         onLoadMore={() => void run('history', async () => { const items = await getHistory(history.at(-1)!.created_at); mergeHistory(items); setHasMore(items.length === 20); })}
         onResend={resend} rooms={allRooms} known={known} now={now} configured={configured} />}</Clocked>}
       {tab === 'files' && filesLoaded !== userId && configured && <p className="section section-loading muted">正在加载文件传输…</p>}
-      {tab === 'files' && (filesLoaded === userId || !configured) && <Clocked>{now => <Files gradePicker={gradePicker} grade={grade} rooms={allRooms} known={known} now={now} ready={ready} busy={busy} onError={setError}
+      {tab === 'files' && (filesLoaded === userId || !configured) && <Clocked>{now => <Files gradePicker={gradePicker} rooms={allRooms} known={known} now={now} ready={ready} busy={busy} onError={setError}
         history={fileHistory.map(item => ({ ...item, deliveries: item.deliveries.filter(d => shown(d.classroom_id)) })).filter(item => item.deliveries.length)}
         hasMore={moreFiles} onMore={() => void run('file-history', async () => {
           const items = await getFileHistory(fileHistory.at(-1)!.created_at);
@@ -664,7 +664,7 @@ export default function App() {
       {tab === 'class' && (classLoaded === userId || !configured) && <>
         <section className="section">
           <div className="section-heading grade-heading"><h1>班务</h1>
-            {gradePicker}
+            <GradePicker {...gradePicker} />
             <BellEditor bells={bells} ready={ready} busy={busy} onSave={days => run('bells', async () => { await rpc('set_lesson_bells', { p_days: days }); setBells(days); })} /></div>
           <div className="choice-row schedule-classes" aria-label="班级">
             {classIds.map(id => <button type="button" key={id} className={id === adminClassroom ? 'active' : ''} aria-pressed={id === adminClassroom}

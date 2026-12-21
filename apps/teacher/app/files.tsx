@@ -3,18 +3,18 @@ import { FileUp, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { Classroom } from '@/lib/domain';
 import { fileError, fileSize, fileStatus, type FileTransfer } from '@/lib/files';
-import { ClassPicker, gradeOf } from './class-picker';
+import { ClassPicker, gradeOf, type GradePickerProps } from './class-picker';
 import { time } from './history';
 
-export function Files({ gradePicker, grade, rooms, known, now, ready, busy, history, hasMore, onMore, onSend, onError }: {
-  gradePicker: React.ReactNode; grade: string;
+export function Files({ gradePicker, rooms, known, now, ready, busy, history, hasMore, onMore, onSend, onError }: {
+  gradePicker: GradePickerProps;
   rooms: Classroom[]; known: boolean; now: number; ready: boolean; busy: string; history: FileTransfer[]; hasMore: boolean;
   onMore: () => void; onSend: (file: File, classrooms: string[]) => Promise<boolean>; onError: (error: string) => void;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const visibleRooms = rooms.filter(room => gradeOf(room.id) === grade);
+  const visibleRooms = rooms.filter(room => gradeOf(room.id) === gradePicker.grade);
   const unbound = selected.filter(id => !rooms.find(room => room.id === id)?.device_id);
   return <>
     <ClassPicker gradePicker={gradePicker} rooms={visibleRooms} known={known} now={now} selected={selected} setSelected={setSelected} />

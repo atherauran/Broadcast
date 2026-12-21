@@ -3,7 +3,7 @@ import { ClipboardList, Megaphone, PanelTop, Send, StickyNote, Timer } from 'luc
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ALERT_LIMIT, KINDS, chars, countdownError, endError, publishError, validAlert, validBanner, validBoard, validNote, validTeacherName, type Classroom, type Kind, type SavedBoard } from '@/lib/domain';
-import { ClassPicker } from '../class-picker';
+import { ClassPicker, type GradePickerProps } from '../class-picker';
 import { AlertForm, BannerForm, BoardForm, CountdownForm, NoteForm } from './forms';
 import { SavedBoards } from './saved-boards';
 import type { Drafts, Patch } from './drafts';
@@ -34,7 +34,7 @@ export function draftCheck(kind: Kind, drafts: Drafts, now: number): { ok: boole
 
 export function Compose({ gradePicker, kind, setKind, rooms, known, now, selected, setSelected, drafts, patch, ready, busy, onSubmit, onError,
   saved, teacherName, signAs, setSignAs, onSaveDraft, onOpenSaved, onDeleteSaved, savedLoading = false }: {
-  gradePicker?: React.ReactNode;
+  gradePicker?: GradePickerProps;
   kind: Kind; setKind: (kind: Kind) => void; rooms: Classroom[]; known: boolean; now: number;
   selected: string[]; setSelected: (update: (old: string[]) => string[]) => void;
   drafts: Drafts; patch: Patch; ready: boolean; busy: string; onSubmit: () => void; onError: (message: string) => void;

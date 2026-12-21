@@ -40,6 +40,8 @@ h2 { font-size: 18px; font-weight: 650; }
 .grade-heading { justify-content: flex-start; flex-wrap: wrap; }
 .grade-heading .choice-row { margin: 0; }
 .grade-heading .choice-row button { min-height: 36px; padding: 0 12px; font-size: 15px; border-radius: 8px; }
+.grade-picker button[data-has-selection] { position: relative; }
+.grade-picker button[data-has-selection]::after { content: ''; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: #2563eb; pointer-events: none; }
 .grade-heading > button { margin-left: auto; }
 .grade-heading .select-all { padding-left: 0; }
 @media (max-width: 400px) {

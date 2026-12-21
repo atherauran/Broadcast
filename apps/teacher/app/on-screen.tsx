@@ -3,7 +3,7 @@ import { Check, ChevronRight, ClipboardList, StickyNote, Timer } from 'lucide-re
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { clockText, daysUntil, isOnline, remaining, sameContent, upcoming, type Classroom, type DisplayItem } from '@/lib/domain';
-import { ClassSelection, GradePicker, gradeOf, roomStatus } from './class-picker';
+import { ClassSelection, gradeOf, roomStatus } from './class-picker';
 import { EditItem } from './edit-item';
 
 const icons = { board: ClipboardList, note: StickyNote, countdown: Timer };
@@ -27,7 +27,7 @@ function CopyItems({ initialGrade, classes, count, busy, ready, onClose, onCopy 
     <DialogContent className="template-card" showCloseButton={false}>
       <DialogTitle>复制 {count} 项到</DialogTitle>
       <ClassSelection ids={classes.filter(id => gradeOf(id) === grade)} selected={targets} setSelected={setTargets}
-        gradePicker={<GradePicker grade={grade} busy={busy} onChange={setGrade} />} />
+        gradePicker={{ grade, busy, onChange: setGrade }} />
       <div className="confirm-actions">
         <DialogClose className="action" render={<Button variant="outline" />}>取消</DialogClose>
         <Button className="action primary" disabled={!ready || !!busy || !targets.length} onClick={() => onCopy(targets.toSorted())}>

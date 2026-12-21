@@ -54,17 +54,22 @@ it('signs every type with the teacher\'s own name unless changed', async () => {
 });
 it('keeps recipients across grades and applies select-all only to the visible grade', async () => {
   expect(host.querySelector('.classrooms-section .section-heading [aria-label="选择年级"]')).not.toBeNull();
+  const markedGrades = () => [...host.querySelectorAll('.grade-picker [data-has-selection]')].map(button => button.textContent);
+  expect(markedGrades()).toEqual([]);
   await click('全选');
   await click('九年级');
   expect([...host.querySelectorAll('.class-number')].map(el => el.textContent)).toEqual(['9-1','9-2','9-3','9-4','9-5','9-6','9-7']);
   expect(host.querySelectorAll('.class-card.selected')).toHaveLength(0);
+  expect(markedGrades()).toEqual(['八年级']);
   await click('全选');
   expect(host.querySelectorAll('.class-card.selected')).toHaveLength(7);
+  expect(markedGrades()).toEqual(['八年级', '九年级']);
   expect(host.querySelector('.selected-count strong')?.textContent).toBe('13');
   expect(host.querySelector('.other-recipients')?.textContent).toContain('8-1');
   await click('八年级');
   expect(host.querySelectorAll('.class-card.selected')).toHaveLength(6);
   await click('取消全选');
+  expect(markedGrades()).toEqual(['九年级']);
   expect(host.querySelectorAll('.class-card.selected')).toHaveLength(0);
   expect(host.querySelector('.selected-count strong')?.textContent).toBe('7');
   await act(async () => host.querySelector<HTMLButtonElement>('.class-card')!.click());
@@ -72,6 +77,7 @@ it('keeps recipients across grades and applies select-all only to the visible gr
   expect(host.querySelectorAll('.class-card.selected')).toHaveLength(7);
   expect(host.querySelector('.selected-count strong')?.textContent).toBe('8');
   await click('清空全部');
+  expect(markedGrades()).toEqual([]);
   expect(host.querySelectorAll('.class-card.selected')).toHaveLength(0);
   expect(host.querySelector('.other-recipients')).toBeNull();
 });
@@ -83,6 +89,7 @@ it('keeps the file and recipients when switching grades, including hidden unboun
   await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
   await click('全选');
   await click('九年级');
+  expect(host.querySelector('.grade-picker [data-has-selection]')?.textContent).toBe('八年级');
   expect(host.querySelector('.file-input-label')?.textContent).toContain(file.name);
   expect(host.querySelector('.other-recipients')?.textContent).toContain('8-1');
   await click('全选');
@@ -208,6 +215,7 @@ it('lists scheduled notes with their start and copies ticked items to other clas
   expect(confirm().disabled).toBe(true);
   await click('8-4', dialog); await click('8-3', dialog);
   await click('九年级', dialog);
+  expect(dialog.querySelector('.grade-picker [data-has-selection]')?.textContent).toBe('八年级');
   expect(dialog.querySelector('.other-recipients')?.textContent).toContain('8-3、8-4');
   await click('全选', dialog);
   expect(dialog.querySelectorAll('.class-card.selected')).toHaveLength(7);
