@@ -584,12 +584,15 @@ export default function App() {
         <button className={tab === 'files' ? 'active' : ''} onClick={() => setTab('files')}><FileUp size={18} />文件传输</button>
         <button className={tab === 'class' ? 'active' : ''} onClick={() => setTab('class')}><CalendarDays size={18} />班务</button>
       </nav>
+      {sw.needRefresh[0] && <div className="update-banner">
+        <output>有新版本可用</output>
+        <Button className="action primary" onClick={() => void sw.updateServiceWorker(true)} disabled={!!busy}>更新应用</Button>
+      </div>}
       <div className="status-notices">
         {!configured && <div className="feedback config-notice"><span className="tiny-dot" />广播服务尚未配置，连接后即可使用。</div>}
         {configured && !known && (!network || slow) && <output className="feedback warning"><WifiOff size={17} />{network ? '正在连接，设备状态待确认' : '网络已断开，草稿已保留'}</output>}
         {error && <div className="feedback error" role="alert">{error}{(loadFailed || (tab === 'files' && filesLoaded !== userId)) && <Button variant="link" onClick={retry}>重试</Button>}<button aria-label="关闭提示" onClick={() => setError('')}><X size={17} /></button></div>}
         {notice && <div className="feedback info">{notice}<button aria-label="关闭提示" onClick={() => setNotice('')}><X size={17} /></button></div>}
-        {sw.needRefresh[0] && <div className="feedback info">有新版本可用<Button variant="link" onClick={() => void sw.updateServiceWorker(true)} disabled={!!busy}>更新应用</Button></div>}
       </div>
       {directorClaim && !directorClaim.claimed && !maintainer && <DirectorClaimPrompt grade={directorClaim.grade} busy={busy}
         onClaim={password => run('director-claim', () => claimDirector(directorClaim.grade, password))} />}
