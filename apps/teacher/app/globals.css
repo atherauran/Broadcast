@@ -413,7 +413,10 @@ h2 { font-size: 18px; font-weight: 650; }
 
 /* Status messages float above the page instead of moving the active controls. */
 .status-notices { position: fixed; z-index: 30; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); width: min(380px, calc(100vw - 32px)); }
-.status-notices .feedback { box-shadow: 0 4px 16px rgb(24 34 54 / .12); }
+.status-notices .feedback { border: 1px solid #aebbd0; box-shadow: 0 2px 8px rgb(24 34 54 / .10); }
+.status-notices .warning { background: #ffedc4; border-color: #c49a4c; color: #74521a; }
+.status-notices .error { background: #ffe6e6; border-color: #d79699; }
+.status-notices .info { background: #e2edff; border-color: #97b5e7; }
 .loading-state { display: grid; justify-items: center; gap: 16px; color: #526078; font-size: 15px; font-weight: 550; text-align: center; }
 .loading-indicator { position: relative; display: grid; place-items: center; width: 56px; height: 56px; color: #2563eb; }
 .loading-indicator::before { content: ''; position: absolute; inset: 0; border: 3px solid #dce7f8; border-top-color: #2563eb; border-radius: 50%; animation: loading-spin 1s linear infinite; }
