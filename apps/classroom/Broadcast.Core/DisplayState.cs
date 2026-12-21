@@ -11,17 +11,23 @@ public sealed class DisplayState(IStateDisplay display, ServerClock clock, Func<
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Desired _desired = new([], null, null);
     private string _shown = "";
+    private Desired? _cached;
+    private DateOnly _date;
+    private DaySchedule? _today;
+    private Celebration[] _birthdays = [];
+    private DisplayItem[]? _visible;
     public event Action<Exception>? Error;
 
     public static bool Visible(DisplayItem item, DateTimeOffset now) =>
         item.StartsAt <= now && now < item.EndsAt + (item.Kind == "countdown" ? CountdownLinger : TimeSpan.Zero);
 
-    // The timetable for the PC's local date; nothing on weekends (Sunday is -1, Saturday 5) or on a day without lessons.
+    // The timetable for the PC's local date; a makeup date borrows the weekday’s lessons and bells only.
     public static DaySchedule? Today(string[][]? week, Catalog? catalog, DateTimeOffset now)
     {
         var date = DateOnly.FromDateTime(now.LocalDateTime);
-        var day = (int)date.DayOfWeek - 1;
-        return week is not null && day >= 0 && day < week.Length && week[day] is { Length: > 0 } periods ? new(date, Lessons(periods, catalog, date.DayOfWeek)) : null;
+        var weekday = catalog?.MakeupDays?.GetValueOrDefault(date, (int)date.DayOfWeek) ?? (int)date.DayOfWeek;
+        return weekday is >= 1 and <= 5 && week?.ElementAtOrDefault(weekday - 1) is { Length: > 0 } periods
+            ? new(date, Lessons(periods, catalog, (DayOfWeek)weekday)) : null;
     }
 
     // A lesson row takes the day's next bell; a rest row spans from the end of the lesson before it to the start of the one after;
@@ -86,10 +92,17 @@ public sealed class DisplayState(IStateDisplay display, ServerClock clock, Func<
             var now = clock.Now;
             var desired = Volatile.Read(ref _desired);
             var visible = desired.Items.Where(item => Visible(item, now)).ToArray();
-            var today = Today(desired.Week, desired.Catalog, now);
-            var birthdays = Celebrations(desired.Birthdays, now);
-            var signature = JsonSerializer.Serialize(new { visible, today, birthdays }, Json.Options);
-            if (signature != _shown) { await display.ApplyAsync(visible, today, birthdays); _shown = signature; }
+            var date = DateOnly.FromDateTime(now.LocalDateTime);
+            if (ReferenceEquals(_cached, desired) && _date == date && _visible is not null && visible.SequenceEqual(_visible)) return;
+            if (!ReferenceEquals(_cached, desired) || _date != date)
+            {
+                _cached = desired; _date = date; _visible = null;
+                _today = Today(desired.Week, desired.Catalog, now);
+                _birthdays = Celebrations(desired.Birthdays, now);
+            }
+            var signature = JsonSerializer.Serialize(new { visible, today = _today, birthdays = _birthdays }, Json.Options);
+            if (signature != _shown) { await display.ApplyAsync(visible, _today, _birthdays); _shown = signature; }
+            _visible = visible;
         }
         finally { _gate.Release(); }
     }

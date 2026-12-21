@@ -20,7 +20,6 @@ internal sealed class SetupWindow : Window
     private string? _currentClass;
     private bool _busy;
     public event Action<RegisteredDevice>? Bound;
-    public event Action? Unbound;
     public event Action? ExitAuthorized;
 
     public SetupWindow(ServiceConfig config, DeviceCredential? existing, bool exitOnly = false, string? notice = null)
@@ -48,13 +47,15 @@ internal sealed class SetupWindow : Window
     private void ShowLogin(string? notice)
     {
         _content.Children.Clear();
-        _content.Children.Add(Heading(_exitOnly ? "退出校园广播" : _existing is null ? "设置这间教室" : "管理教室设备"));
+        _content.Children.Add(Heading(_exitOnly ? "退出软件" : _existing is null ? "设置这间教室" : "管理教室设备"));
         if (!_config.IsConfigured)
         {
             _content.Children.Add(Note("广播服务尚未配置。请填写程序旁 appsettings.json 中的 Supabase 和腾讯云语音配置，然后重新启动。"));
             var close = ActionButton("关闭"); close.Click += (_, _) => Close(); _content.Children.Add(close); return;
         }
-        _content.Children.Add(Note(notice ?? "输入管理员密码后，选择这台电脑所属的班级。"));
+        if (notice is not null) _content.Children.Add(Note(notice));
+        else if (!_exitOnly) _content.Children.Add(Note("输入管理员密码后，选择这台电脑所属的班级。"));
+        if (_exitOnly) _content.Children.Add(Note("如果你想未经允许关闭程序，也可以在任务管理器中结束进程。不过程序可能会自动重启，而且很可能会被人发现。"));
         _content.Children.Add(new TextBlock { Text = "管理员密码", FontSize = 15, Margin = new Thickness(0, 8, 0, -8) });
         var password = new TextBox { PasswordChar = '●', FontSize = 18, MinHeight = 46 };
         _content.Children.Add(password);
@@ -77,13 +78,13 @@ internal sealed class SetupWindow : Window
         _currentClass = state.Classrooms.FirstOrDefault(r => r.DeviceId == _existing?.Id && r.DeviceId is not null)?.Id;
         _selected = _currentClass;
         _content.Children.Clear(); _content.Children.Add(Heading("选择所属班级"));
-        _content.Children.Add(Note("已被其他电脑绑定的班级无法选择。"));
+        _content.Children.Add(Note("换班前，请原班班主任、年级主任或管理员在网页端解绑。"));
         var grid = new UniformGrid { Columns = 2 };
         var buttons = new List<Button>();
         foreach (var room in state.Classrooms)
         {
-            var available = room.DeviceId is null || room.DeviceId == _existing?.Id;
-            var button = ActionButton(room.Id + (available ? "" : "  已绑定"));
+            var available = _currentClass is null ? room.DeviceId is null : room.Id == _currentClass;
+            var button = ActionButton(room.Id + (room.DeviceId is null || available ? "" : "  已绑定"));
             button.Margin = new Thickness(4); button.Height = 62; button.IsEnabled = available;
             button.Click += (_, _) => { _selected = room.Id; Paint(); };
             button.Tag = room.Id; buttons.Add(button); grid.Children.Add(button);
@@ -104,16 +105,6 @@ internal sealed class SetupWindow : Window
             LocalState.SaveDevice(result.Credential); LocalState.EnableAutoStart(); Bound?.Invoke(result); Close();
         });
         _content.Children.Add(bind);
-        if (_currentClass is not null)
-        {
-            var unbind = ActionButton("解除当前班级绑定");
-            unbind.Click += async (_, _) => await RunAsync(unbind, async () =>
-            {
-                await _admin.RpcAsync("unbind_device", new { p_classroom = _currentClass }, _life.Token);
-                LocalState.ForgetDevice(); Unbound?.Invoke(); Close();
-            });
-            _content.Children.Add(unbind);
-        }
         _content.Children.Add(_error); Paint();
         void Paint()
         {

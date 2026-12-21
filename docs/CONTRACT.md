@@ -1,6 +1,6 @@
 # API Contract
 
-All times are UTC ISO 8601 and all IDs are UUIDs. Broadcast text is limited to 300 Unicode code points. Admin status comes from Supabase Auth's `app_metadata.role=admin`. The device UID is `devices.id`, and the active binding is determined by `classrooms.device_id`. Besides 8-1 to 8-6 there is a `Test` classroom for testing; the server treats it like any class (so up to 7 classes per request), and the teacher app hides it and everything sent only there from every account but the maintainer.
+All times are UTC ISO 8601 and all IDs are UUIDs. Broadcast text is limited to 300 Unicode code points. Admin status comes from Supabase Auth's `app_metadata.role=admin`. The device UID is `devices.id`, and the active binding is determined by `classrooms.device_id`. Besides 8-1 to 8-6 and 9-1 to 9-7 there is a `Test` classroom for testing; broadcasts, display items and file transfers can target both grades in a single request, including Test for the maintainer, and the teacher app hides it and everything sent only there from every account but the maintainer.
 
 ## Edge Function
 
@@ -16,12 +16,17 @@ Endpoint: `POST /functions/v1/broadcast-api`, with `Authorization: Bearer <acces
 
 | RPC | Parameters | Returns / access |
 | --- | --- | --- |
-| `classroom_status` | none | `{server_now, classrooms}`, each with `id`, `device_id`, `device_name`, `last_seen_at`, `connected`, `screen_hidden` and `schedule_hidden`; admin |
+| `classroom_status` | none | `{server_now, classrooms}`, each with `id`, `device_id`, `device_name`, `last_seen_at`, `connected`, `screen_hidden`, `schedule_hidden` and `preview_enabled`; admin |
 | `bind_device` | `p_device`, `p_classroom`, `p_name` | empty; admin or server |
-| `unbind_device` | `p_classroom` | empty; admin |
-| `set_screen_hidden` | `p_classroom`, `p_hidden` | empty; admin. Sets `classrooms.screen_hidden` (see Hidden desktop) |
-| `set_schedule_hidden` | `p_classroom`, `p_hidden` | empty; admin, with the same permission as `set_screen_hidden`. Sets `classrooms.schedule_hidden` (see Hidden desktop) |
-| `device_heartbeat` | `p_connected` | `{active, classroom_id, server_now, display, schedule, catalog, birthdays}`; current device. `display`, `schedule`, `catalog` and `birthdays` are the same as in `display_state` |
+| `unbind_device` | `p_classroom` | The assigned homeroom teacher, grade director or maintainer. Moving a bound device requires permission for both classrooms. |
+| `set_grade_mute` | `p_grade`, `p_from`, `p_until` | Maintainer or director of that grade only. Pauses fullscreen and banner broadcasts from other teachers, including homeroom teachers. A null end lifts only the grade pause. |
+| `director_for_name` | `p_name` | Grade or null, for login. Permissions depend on the authenticated user ID in `grade_directors`. |
+| `set_screen_preview` | `p_classroom`, `p_enabled` | Enables or disables previews for a bound classroom. Requires its homeroom teacher, grade director or maintainer |
+| `screen_previews` | none | Maps enabled rooms for all teachers to the latest object update timestamp or null while waiting for a new image |
+| `set_screen_hidden` | `p_classroom`, `p_hidden` | empty; homeroom teacher, grade director or maintainer. Sets `classrooms.screen_hidden` (see Hidden desktop) |
+| `set_schedule_hidden` | `p_classroom`, `p_hidden` | empty; with the same permission as `set_screen_hidden`. Sets `classrooms.schedule_hidden` (see Hidden desktop) |
+| `device_heartbeat` | `p_connected` | `{active, classroom_id, server_now, display, schedule, catalog, birthdays, preview}`; current device. `display`, `schedule`, `catalog` and `birthdays` are the same as in `display_state` |
+| `pending_deliveries` | none | `{broadcasts, files}`; combines the two device recovery queries in one request |
 | `pending_broadcasts` | none | `{server_now, items}`; only this device's current class, not started and not expired |
 | `start_delivery` | `p_delivery` | boolean; the server atomically checks the binding, the 30-second validity and that it hasn't started |
 | `ack_delivery` | `p_delivery`, `p_event`, `p_at`, nullable `p_error` | empty; this device's receipt, safe to retry |
@@ -33,7 +38,7 @@ Endpoint: `POST /functions/v1/broadcast-api`, with `Authorization: Bearer <acces
 | `save_board_draft` | `p_id`, `p_content`, `p_classrooms`, `p_teacher_name`, nullable `p_ends_at`, nullable `p_publish_at` | empty; admin. Saves a board draft, or schedules it when `p_publish_at` is set (see Board drafts) |
 | `delete_board_draft` | `p_id` | empty; admin. Deletes a draft or a scheduled board that has not appeared yet |
 | `display_overview` | none | `{server_now, items}`: every live or scheduled item in all classes; admin |
-| `display_state` | none | `{server_now, items, schedule, catalog, birthdays}`: this device's class items with `id`, `kind`, `content`, `starts_at`, `ends_at`, `teacher_name`, its class's week (see Schedules) or null, the subject names and lesson times to draw it with (`catalog`, null when `schedule` is hidden), and its class's birthday list or null |
+| `display_state` | none | `{server_now, items, schedule, catalog, birthdays, preview}`: this device's class items with `id`, `kind`, `content`, `starts_at`, `ends_at`, `teacher_name`, its class's week (see Schedules) or null, the subject names and lesson times to draw it with (`catalog`, null when `schedule` is hidden), and its class's birthday list or null |
 | `add_subject` | `p_label`, `p_rest` (default false) | the new subject's id; admin. Adds a subject to the shared list (see Schedules) |
 | `delete_subject` | `p_id` | empty; admin. Deletes a custom subject no class's timetable uses |
 | `set_lesson_bells` | `p_days` | empty; admin. Replaces the grade's lesson times (see Schedules) |
@@ -67,17 +72,25 @@ Every item starts when it is created (`starts_at` is the server time), unless `p
 
 `update_display_items` changes live items in place, so the device keeps them by id. Timed countdowns keep the 12-hour limit.
 
-`schedules` holds one row per class: `classroom_id`, `days`, `duties`, `teacher_name`, `updated_by` and `updated_at`. `days` is an array of five arrays (Monday to Friday) of up to 12 subject ids each, every one in `subjects`. Admins read every row and devices only their class's; writes go through `set_schedule`. The device shows the list for its local weekday down the right edge of the screen below the day counts, in a desktop window like notes, and nothing on weekends or on an empty day.
+`schedules` holds one row per class: `classroom_id`, `days`, `duties`, `teacher_name`, `updated_by` and `updated_at`. `days` is an array of five arrays (Monday to Friday) of up to 12 subject ids each, every one in `subjects`. Admins read every row and devices only their class's; writes go through `set_schedule`. The device shows the list for its local weekday down the right edge of the screen below the day counts, in a desktop window like notes, and nothing on an empty day.
+
+`set_makeup_scope(p_scope, p_date, p_weekday)` applies or cancels a date for all saved schedules in grade `8`, grade `9` or `Test` in one transaction. It returns the updated date maps by classroom. The underlying `set_makeup_day(p_classroom, p_date, p_weekday)` assigns a single Saturday or Sunday to a weekday (1–5, null cancels). Only the maintainer can set or cancel a makeup date in device management. The date must be within the next 365 days, including today in Shanghai. The classroom reads `catalog.makeup_days` to select the weekday’s subjects and bells while retaining the real date. The server uses the same mapping for duty notes.
 
 `subjects` is one list shared by every class: `id`, `label`, `rest` and `builtin`, read by any signed-in user and written only by `add_subject` and `delete_subject`. The 14 built-in subjects (`english`, `chinese`, `math`, `physics`, `biology`, `chemistry`, `history`, `pe`, `morality`, `art`, `it`, `elective`, `club` and `lunch`) cannot be changed or deleted. A custom subject's `id` and `label` are its name (1–12 characters, unique ignoring case against every id and label), so an app that ignores `catalog` still shows the name. A `rest` subject (lunch) takes no lesson number.
 
 `lesson_bells` holds the grade's one row of lesson times: `days`, five arrays (Monday to Friday) of up to 12 `HH:mm-HH:mm` strings, each starting before it ends and no earlier than the previous one's end. The k-th row of a class's day that is not a `rest` subject takes bell k; a `rest` row spans from the end of the lesson before it to the start of the one after it, and a row without a bell or without a lesson on both sides has no time. `catalog` in `display_state` and `device_heartbeat` is `{subjects, bells}`: an object of `{label, rest}` by subject id, and `days`. The device draws names and times from it.
 
-`duties` is an array of up to 8 `{task, days}`: task 1–10 characters and `days` five name strings (Monday first, at most 40 characters, `''` for nobody). On a weekday by Asia/Shanghai time, `display_state` and `device_heartbeat` put one synthetic note first in the items: id `md5(classroom ‖ date)`, `content` `{text, color: 'green', duty: true}` with one `task：names` line per job that has names that day, `teacher_name` `今日值日`, `starts_at` 2000-01-01 (so the device, which orders notes by start, puts it first) and `ends_at` the next midnight. It is not a `display_items` row, so it never counts toward the note limit or appears in `display_overview`.
+`duties` is an array of up to 8 `{task, days}`: task 1–10 characters and `days` five name strings (Monday first, at most 40 characters, `''` for nobody). On a weekday or assigned makeup date by Asia/Shanghai time, `display_state` and `device_heartbeat` put one synthetic note first in the items: id `md5(classroom ‖ date)`, `content` `{text, color: 'green', duty: true}` with one `task：names` line per job that has names that day, `teacher_name` `今日值日`, `starts_at` 2000-01-01 (so the device, which orders notes by start, puts it first) and `ends_at` the next midnight. It is not a `display_items` row, so it never counts toward the note limit or appears in `display_overview`.
 
 ### Birthdays
 
 `birthdays` holds one row per class: `classroom_id`, `students`, `teacher_name`, `updated_by` and `updated_at`. `students` is an array of up to 80 `{name, date}`, name 1–40 characters and date `MM-DD` (02-29 allowed); no birth year is stored. Admins read every row and devices only their class's; writes go through `set_birthdays`. On the PC's local date the device greets that day's birthdays, and on Friday also Saturday's and Sunday's; a 02-29 birthday falls on 02-28 in other years. It shows them as a card at the top of the notes column, and a board titled 晨会通知 (the teacher app's morning meeting template) gets a button that plays a fullscreen greeting.
+
+## Screen previews
+
+Both device responses include `preview`, either null or `{classroom, since, windows: [{starts_at, ends_at}]}`. The server computes today's gaps between consecutive bells in Shanghai time, including lunch and applying the classroom's weekend override. Hiding the timetable or desktop overlay does not change the capture schedule.
+
+Every 30 seconds during a gap the receiver compares the encoded JPEG with the last successful upload in memory. It overwrites `screen-previews/<classroom>.jpg` only on change. The current receiver scales screenshots to at most 768 × 432 and limits them to 128 KiB, lowering JPEG quality if necessary. The private bucket retains its 192 KiB limit for older receivers. Storage policies check the binding, switch and time window for device upserts. The teacher page fetches versions only while visible and uses authenticated downloads with a version nonce. All teachers can view enabled previews; disabling previews or changing the binding revokes teacher access. The object remains until overwritten and an older timestamp cannot satisfy a new enablement.
 
 ## Hidden desktop
 
@@ -91,9 +104,9 @@ Every item starts when it is created (`starts_at` is the server time), unless `p
 
 - `homeroom_for_name(p_name)` (anon and authenticated) returns `{classroom_id, claimed}` or null. The login page uses it to try `homeroom-<class>@broadcast.local` before the shared admin and maintainer accounts; the teacher app uses it to prompt an unclaimed homeroom teacher on the shared account to set a password.
 - The Edge Function action `claim-homeroom` (`classroom_id`, `password`, 6–72 characters, not the caller's shared password) is admin-only. It creates the class's admin account, stores it in `user_id` once (a class cannot be claimed twice) and returns its `session`, which the teacher app adopts without a new sign-in. To reset a claim, delete that Auth user; `user_id` then becomes null.
-- `can_manage(class)`: any admin while the class is unclaimed, then only its homeroom account and the maintainer. `set_screen_hidden`, `set_schedule_hidden`, `set_schedule` and `set_birthdays` require it.
-- `set_broadcast_mute(p_classroom, p_from, p_until)` is for the class's homeroom account and the maintainer only. It stores `classrooms.mute_from`/`mute_until` (null `p_from` means now, null `p_until` lifts the pause; the end must be in the future, within 400 days). During the range, `create_broadcast` from anyone else leaves the class out of the deliveries, and refuses a request whose targets are all paused. Display items and files are unaffected.
-- `classroom_status` adds `mute_from`, `mute_until`, `manage`, `own` (homeroom account or maintainer) and `homeroom` (`{teacher_name, claimed, mine}` or null) to each class.
+- `can_manage(class)`: any admin while the class is unclaimed, then only its homeroom account, grade director and maintainer. `set_schedule` and `set_birthdays` require it. Desktop and timetable visibility always require `own`, even before a class is claimed.
+- `set_broadcast_mute(p_classroom, p_from, p_until)` is for the class's homeroom account, grade director and maintainer only. It stores `classrooms.mute_from`/`mute_until` (null `p_from` means now, null `p_until` lifts the pause; the end must be in the future, within 400 days). During the range, `create_broadcast` from anyone else leaves the class out of the deliveries, and refuses a request whose targets are all paused. Display items and files are unaffected.
+- `classroom_status` adds `can_unbind`, `manages_grade`, `grade_from`, `grade_until`, `mute_from`, `mute_until`, `manage`, `own` (homeroom account, grade director or maintainer) and `homeroom` (`{teacher_name, claimed, mine}` or null) to each class.
 
 `create_broadcast`, `set_schedule` and `set_birthdays` wrap internal `*_unchecked` functions that clients cannot call.
 
@@ -105,7 +118,7 @@ Every item starts when it is created (`starts_at` is the server time), unless `p
 
 The teacher app subscribes to Postgres Changes on `devices`, `classrooms` and `deliveries`. The teacher app also subscribes to `display_items`, `board_drafts`, `schedules`, `subjects`, `lesson_bells` and `birthdays`. The classroom app subscribes to `deliveries` INSERTs over Supabase's Phoenix v1 JSON protocol, filtered by `device_id=eq.<UID>`, and RLS then checks the current class. It also subscribes to all `display_items`, `schedules`, `subjects`, `lesson_bells` and `birthdays` changes and `classrooms` UPDATEs without a filter, which RLS limits to its class; such a change triggers one `display_state` query. WebSocket messages only trigger a query for valid deliveries; they never bypass the database's validity and binding checks.
 
-After the subscription succeeds, the classroom starts reporting heartbeats: every 20 seconds it sends a Phoenix keepalive over the WebSocket and waits for the ack (Supabase requires one at least every 25 seconds; it does no database work). Every 120 seconds it also reports the device heartbeat, whose response carries the display state, and the server marks a classroom offline after 270 seconds without a valid heartbeat. Reconnects back off to about 10 seconds and, once restored, query for unexpired messages. Every 40 seconds a healthy connection also re-queries valid deliveries, so a single lost notification is not missed.
+After the subscription succeeds, the classroom starts reporting heartbeats: every 20 seconds it sends a Phoenix keepalive over the WebSocket and waits for the ack (Supabase requires one at least every 25 seconds; it does no database work). Every 120 seconds it also reports the device heartbeat, whose response carries the display state, and the server marks a classroom offline after 270 seconds without a valid heartbeat. Reconnects back off to about 10 seconds and, once restored, query for unexpired messages. Every 40 seconds a healthy connection checks broadcasts and files together with `pending_deliveries`, so a single lost notification is not missed. If that request fails, the client retries the two checks independently.
 
 `start_delivery` is the persistent gate against duplicate playback. If the gate was written but the app crashed before displaying, the message is not replayed; history keeps the start record and waits for a completion receipt, and one missing for over 5 minutes shows "结果待确认" (result unconfirmed). This favors never replaying over crash recovery, and an unknown outcome is never shown as played.
 
@@ -132,20 +145,4 @@ Storage INSERT is restricted to an admin's own unpublished reservation, less tha
 The classroom subscribes to `file_deliveries` INSERTs on its existing Realtime connection and rechecks on reconnect/every 40 seconds. Downloads run separately from announcements. The file streams to a temporary desktop file (maximum declared size, five-minute timeout), is length-checked, and moves to the final desktop filename without overwriting. Existing names gain `(1)`, `(2)`, etc. A local per-delivery destination/completion marker and the existing durable receipt outbox prevent duplicate copies after a lost receipt or process restart. The client never opens a received file. A download failure is terminal and shown to the teacher; sending the file again creates a new transfer.
 
 Every 15 minutes, `pg_cron`/`pg_net` invoke `broadcast-api` with a dedicated random token kept in Vault. The service-role-only `file_cleanup_candidates` RPC verifies this token, marks transfers unavailable when expired, abandoned for one hour, or terminal for every target, and returns up to 100 eligible Storage paths. The Edge Function deletes them through the Storage API, which removes the actual bytes as well as their metadata. Failed deletion remains eligible for the next run; orphaned and late-finishing uploads are covered too. Transfer/receipt history stays in Postgres. The cleanup migration's function URL must match the deployed project when reproducing this setup elsewhere.
-
-## Bazaar statistics
-
-`classrooms.bazaar_enabled` defaults to true and is included in `classroom_status`. The admin-only `set_bazaar_enabled(p_classroom, p_enabled)` controls the statistics window. The teacher app has no control for it. `screen_hidden` also hides it. Neither switch deletes income.
-
-The classroom input asks for the group leader’s name (up to 29 characters) and appends `组` when saving `group_name`: 张三 becomes 张三组. Selecting an existing group or correcting an entry removes the final `组` when filling the leader field, so saving again keeps the same group name.
-
-`bazaar_entries` is an append-only class ledger: request UUID `id`, `classroom_id`, `group_name` (trimmed, 1–30 characters), integer `amount`, server timestamps `occurred_at` and `recorded_at`, `recorded_by`, and nullable unique `replaces_id`. RLS allows teachers to read all rows and bound devices to read only their current class. Authenticated clients have no direct INSERT/UPDATE/DELETE privileges.
-
-- Device RPC `record_bazaar_income(p_id, p_group, p_amount, p_replaces = null)` derives the class from the current device binding. New income must be a multiple of 5, from 5 to 1,000,000 tokens. A correction references a current entry in the same class and supplies its complete replacement group/amount (0–1,000,000, in multiples of 5; 0 cancels it). Original rows are retained. Corrections inherit the original `occurred_at`, while `recorded_at` records when the correction was saved. A chain can be corrected again, including restoring a cancellation. Only one successor is allowed per entry; a stale competing correction is rejected. Identical request retries succeed without inserting another row; a reused ID with different values is rejected.
-- Device RPC `bazaar_state()` returns `{classroom_id, enabled, entries}` or null for an unbound device. `enabled` combines `bazaar_enabled` and `screen_hidden`; the full ledger is returned even when hidden. There is no daily reset. A replacement device reads the same class history.
-
-Totals and rankings use only entries with no successor; the cumulative curve groups these effective amounts by the original sale time. A correction therefore replaces the original contribution in the curve instead of appearing as another sale. Equal totals sort by group name. Zero-value groups remain visible.
-
-The classroom subscribes to `bazaar_entries` INSERTs on its existing Realtime socket, without a filter (RLS restricts the class), and re-fetches on changes, classroom UPDATEs, reconnect and the 40-second recovery check. Income synchronization runs separately from broadcasts and file downloads. The input window retains a request's ID and values after an uncertain network result and offers retry. No offline income queue is stored on disk: successful saves require a server response. Statistics windows are normal desktop windows, never topmost; a local close is reversible via the tray menu.
-
 

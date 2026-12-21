@@ -73,12 +73,29 @@ public sealed class BackendClient(ServiceConfig config, AuthSession? session = n
         await SendAsync("rest/v1/rpc/" + name, input, await AccessTokenAsync(ct), ct);
     public async Task<T> ApiAsync<T>(object input, CancellationToken ct = default) =>
         await RequestAsync<T>("functions/v1/broadcast-api", input, await AccessTokenAsync(ct), ct, RegisterTimeout);
+    public Task<RecoveryBatch> PendingDeliveriesAsync(CancellationToken ct) => RpcAsync<RecoveryBatch>("pending_deliveries", new { }, ct);
     public Task<PendingBatch> PendingAsync(CancellationToken ct) => RpcAsync<PendingBatch>("pending_broadcasts", new { }, ct);
     public Task<bool> ClaimAsync(Guid id, CancellationToken ct) => RpcAsync<bool>("start_delivery", new { p_delivery = id }, ct);
     public Task AcknowledgeAsync(Receipt receipt, CancellationToken ct) => receipt.Kind == "file"
         ? RpcAsync("ack_file_delivery", new { p_delivery = receipt.DeliveryId, p_event = receipt.Event, p_at = receipt.At, p_error = receipt.Error, p_saved_name = receipt.SavedName }, ct)
         : RpcAsync("ack_delivery", new { p_delivery = receipt.DeliveryId, p_event = receipt.Event, p_at = receipt.At, p_error = receipt.Error }, ct);
     public Task<FileTransferBatch> PendingFilesAsync(CancellationToken ct) => RpcAsync<FileTransferBatch>("pending_file_transfers", new { }, ct);
+    public async Task UploadPreviewAsync(string classroom, byte[] jpeg, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(RequestTimeout);
+        var path = "/storage/v1/object/screen-previews/" + Uri.EscapeDataString(classroom) + ".jpg";
+        using var request = new HttpRequestMessage(HttpMethod.Post, Config.SupabaseUrl.TrimEnd('/') + path);
+        request.Headers.Add("apikey", Config.SupabaseAnonKey);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await AccessTokenAsync(limit.Token));
+        request.Headers.Add("x-upsert", "true");
+        request.Headers.CacheControl = new CacheControlHeaderValue { MaxAge = TimeSpan.Zero };
+        request.Content = new ByteArrayContent(jpeg);
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+        using var response = await _http.SendAsync(request, limit.Token);
+        response.EnsureSuccessStatusCode();
+    }
+
     public async Task DownloadFileAsync(FileTransfer file, string destination, CancellationToken ct)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);

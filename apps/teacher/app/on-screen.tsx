@@ -3,7 +3,7 @@ import { Check, ChevronRight, ClipboardList, StickyNote, Timer } from 'lucide-re
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { clockText, daysUntil, isOnline, remaining, sameContent, upcoming, type Classroom, type DisplayItem } from '@/lib/domain';
-import { roomStatus } from './class-picker';
+import { ClassSelection, GradePicker, gradeOf, roomStatus } from './class-picker';
 import { EditItem } from './edit-item';
 
 const icons = { board: ClipboardList, note: StickyNote, countdown: Timer };
@@ -18,20 +18,16 @@ function summary(item: DisplayItem, now: number): string {
 }
 
 // Sends the ticked items, with their start and end, to the classes picked here.
-function CopyItems({ classes, count, busy, ready, onClose, onCopy }: {
-  classes: string[]; count: number; busy: string; ready: boolean; onClose: () => void; onCopy: (classrooms: string[]) => void;
+function CopyItems({ initialGrade, classes, count, busy, ready, onClose, onCopy }: {
+  initialGrade: string; classes: string[]; count: number; busy: string; ready: boolean; onClose: () => void; onCopy: (classrooms: string[]) => void;
 }) {
+  const [grade, setGrade] = useState(initialGrade);
   const [targets, setTargets] = useState<string[]>([]);
-  const toggle = (id: string) => setTargets(old => old.includes(id) ? old.filter(other => other !== id) : [...old, id]);
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
     <DialogContent className="template-card" showCloseButton={false}>
       <DialogTitle>复制 {count} 项到</DialogTitle>
-      <div className="class-grid copy-targets">{classes.map(id => {
-        const on = targets.includes(id);
-        return <button key={id} type="button" className={'class-card ' + (on ? 'selected' : '')} aria-label={id} aria-pressed={on} onClick={() => toggle(id)}>
-          <span className="class-top"><span className="class-number">{id}</span><span className="selection-mark">{on && <Check size={15} strokeWidth={3} />}</span></span>
-        </button>;
-      })}</div>
+      <ClassSelection ids={classes.filter(id => gradeOf(id) === grade)} selected={targets} setSelected={setTargets}
+        gradePicker={<GradePicker grade={grade} busy={busy} onChange={setGrade} />} />
       <div className="confirm-actions">
         <DialogClose className="action" render={<Button variant="outline" />}>取消</DialogClose>
         <Button className="action primary" disabled={!ready || !!busy || !targets.length} onClick={() => onCopy(targets.toSorted())}>
@@ -43,7 +39,8 @@ function CopyItems({ classes, count, busy, ready, onClose, onCopy }: {
 }
 
 // Items are ticked, possibly across classes, and removed, edited or copied together from the bar that appears at the bottom.
-export function OnScreen({ items, rooms, classes, known, now, ready, busy, onRemove, onEdit, onCopy, onError }: {
+export function OnScreen({ gradePicker, items, rooms, classes, known, now, ready, busy, onRemove, onEdit, onCopy, onError }: {
+  gradePicker?: React.ReactNode;
   items: DisplayItem[]; rooms: Classroom[]; classes: string[]; known: boolean; now: number; ready: boolean; busy: string;
   onRemove: (ids: string[]) => Promise<boolean>; onEdit: (ids: string[], content: object, endsAt: string) => Promise<boolean>;
   onCopy: (ids: string[], classrooms: string[]) => Promise<boolean>; onError: (message: string) => void;
@@ -57,6 +54,7 @@ export function OnScreen({ items, rooms, classes, known, now, ready, busy, onRem
   // Items that ended or were removed elsewhere drop out of the selection on their own.
   const selected = picked.filter(id => live.some(item => item.id === id));
   const chosen = live.filter(item => selected.includes(item.id));
+  const otherRooms = [...new Set(chosen.map(item => item.classroom_id).filter(id => !rooms.some(room => room.id === id)))];
   // Only items showing the same thing, such as one board sent to several classes, can be edited together.
   const editable = chosen.length > 0 && chosen.every(item => item.kind === chosen[0].kind && sameContent(item.content, chosen[0].content));
   const toggle = (ids: string[], on: boolean) => setPicked(old => on ? [...new Set([...old, ...ids])] : old.filter(id => !ids.includes(id)));
@@ -65,7 +63,10 @@ export function OnScreen({ items, rooms, classes, known, now, ready, busy, onRem
   async function copy(classrooms: string[]) { if (await onCopy(selected, classrooms)) { setCopying(false); setPicked([]); } }
 
   return <section className="history-section">
-    <div className="section-heading"><h1>正在显示</h1><span className="muted">公告板、便签和倒计时</span></div>
+    <div className="section-heading grade-heading">
+      <h1>正在显示</h1>
+      {gradePicker}
+    </div>
     {rooms.map(room => {
       const own = live.filter(item => item.classroom_id === room.id);
       const expanded = own.length > 0 && open.includes(room.id);
@@ -101,13 +102,14 @@ export function OnScreen({ items, rooms, classes, known, now, ready, busy, onRem
       </article>;
     })}
     {selected.length > 0 && <div className="selection-bar">
+      {otherRooms.length > 0 && <div className="other-picked">另已勾选 {otherRooms.toSorted().join('、')} 的内容</div>}
       <span>已选择 <strong>{selected.length}</strong> 项</span>
       <Button variant="outline" className="action" onClick={() => setPicked([])}>取消</Button>
       {editable && <Button variant="outline" className="action" disabled={!ready || !!busy} onClick={() => setEditing(true)}>编辑</Button>}
       <Button variant="outline" className="action" disabled={!ready || !!busy} onClick={() => setCopying(true)}>复制</Button>
       <Button className="action primary" disabled={!ready || !!busy} onClick={() => void remove()}>{busy === 'remove' ? '移除中…' : '移除'}</Button>
     </div>}
-    {copying && <CopyItems classes={classes} count={new Set(chosen.map(item => item.request_id)).size} busy={busy} ready={ready} onClose={() => setCopying(false)} onCopy={classrooms => void copy(classrooms)} />}
+    {copying && selected.length > 0 && <CopyItems initialGrade={gradeOf(rooms[0].id)} classes={classes} count={new Set(chosen.map(item => item.request_id)).size} busy={busy} ready={ready} onClose={() => setCopying(false)} onCopy={classrooms => void copy(classrooms)} />}
     {editing && editable && <EditItem item={chosen[0]} now={now} ready={ready} busy={busy} onClose={() => setEditing(false)} onSave={edit} onError={onError} />}
   </section>;
 }

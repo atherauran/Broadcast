@@ -73,7 +73,13 @@ export function ScheduleEditor({ classroom, schedules, subjects, drafts, setDraf
     edit([...periods, id]); setName(''); setRest(false);
   }
   async function save() {
-    if (await onSave(classroom, { days: week, duties: rows })) setDrafts(old => { const rest = { ...old }; delete rest[classroom]; return rest; });
+    const submitted = drafts[classroom];
+    if (await onSave(classroom, { days: week, duties: rows })) setDrafts(old => {
+      if (old[classroom] !== submitted) return old;
+      const next = { ...old };
+      delete next[classroom];
+      return next;
+    });
   }
 
   return <section className="section composer">

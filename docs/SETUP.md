@@ -16,6 +16,7 @@ How to set up the backend, teacher app and classroom app for a new environment, 
 3. Disable Auth self-signup. Create these users, confirm their emails, and set `app_metadata` through the Admin API (never the user-writable `user_metadata`):
    - the shared admin, `admin@broadcast.local`: `{"role": "admin"}`. Both apps must use the same email.
    - the maintainer, `maintainer@broadcast.local` (or `VITE_MAINTAINER_EMAIL`), with its own password: `{"role": "admin", "maintainer": true}`. Signing in with it changes feedback statuses and marks comments as the maintainer's.
+   - Grade directors use dedicated accounts. Set the confirmed signature in the ignored `.env.directors.local` as `GRADE_8_DIRECTOR` or `GRADE_9_DIRECTOR`. With `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in the environment, run `node --env-file=.env.directors.local scripts/create-director.mjs 8` (or `9`). The director signs in with the shared password and sets a private password from the prompt, as homeroom teachers do. The shared password and the registered name allow a first claim, so arrange setup promptly and treat the shared password accordingly.
    - homeroom teachers are rows in `public.homerooms` (class, name, other names). Each creates their own `homeroom-<class>@broadcast.local` account from the teacher app; see [Homeroom teachers](CONTRACT.md#homeroom-teachers).
 4. Set the function secret and deploy the Edge Function:
 
@@ -33,10 +34,6 @@ Devices use Realtime **Postgres Changes** with row-level security. Keep the defa
 ### File transfers
 
 The migrations create the private `classroom-files` bucket, enable `pg_cron` and `pg_net`, store a cleanup token in Vault and schedule a cleanup every 15 minutes. For a different project, change the function URL in `20261110091908_file_transfer_cleanup.sql` before applying it. If cleanup fails, check the `cleanup-classroom-files` cron job and its HTTP response.
-
-### Bazaar statistics
-
-Needs no extra secrets or deployment. There is no reset or purge, so use the Test class for trials and keep production ledgers free of test entries.
 
 ## Tencent Cloud
 

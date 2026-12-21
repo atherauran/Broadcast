@@ -1,5 +1,14 @@
 import { Check, Square } from 'lucide-react';
-import { isOnline, muted, type Classroom } from '@/lib/domain';
+import { isOnline, broadcastPaused, type Classroom } from '@/lib/domain';
+
+export function GradePicker({ grade, busy, onChange }: { grade: string; busy: string; onChange: (grade: string) => void }) {
+  return <fieldset className="choice-row mb-3" aria-label="选择年级" disabled={!!busy}>
+    {['8', '9'].map(id => <button key={id} type="button" className={grade === id ? 'active' : ''} aria-pressed={grade === id}
+      onClick={() => { if (grade !== id) onChange(id); }}>{id === '8' ? '八年级' : '九年级'}</button>)}
+  </fieldset>;
+}
+
+export const gradeOf = (id: string) => id.startsWith('9-') ? '9' : '8';
 
 export function roomStatus(room: Classroom, known: boolean, now: number): string {
   if (!known) return '状态待确认';
@@ -7,24 +16,43 @@ export function roomStatus(room: Classroom, known: boolean, now: number): string
 }
 
 // With broadcasts, classes whose homeroom teacher paused them say so; the server leaves them out.
-export function ClassPicker({ rooms, known, now, selected, setSelected, broadcast = false }: {
+export function ClassPicker({ gradePicker, rooms, known, now, selected, setSelected, broadcast = false }: {
+  gradePicker?: React.ReactNode;
   broadcast?: boolean; rooms: Classroom[]; known: boolean; now: number; selected: string[]; setSelected: (update: (old: string[]) => string[]) => void;
 }) {
-  const total = rooms.length;
-  const all = selected.length === total;
+  return <ClassSelection ids={rooms.map(room => room.id)} selected={selected} setSelected={setSelected} gradePicker={gradePicker}
+    status={index => {
+      const room = rooms[index];
+      return <>
+        <span className="class-status"><span className={'tiny-dot ' + (known && isOnline(room, now) ? 'online' : '')} />{roomStatus(room, known, now)}</span>
+        {broadcast && broadcastPaused(room, now) && <span className="class-paused">已暂停广播</span>}
+      </>;
+    }} />;
+}
+
+export function ClassSelection({ ids, selected, setSelected, gradePicker, status }: {
+  ids: string[]; selected: string[]; setSelected: (update: (old: string[]) => string[]) => void;
+  gradePicker: React.ReactNode; status?: (index: number) => React.ReactNode;
+}) {
+  const other = selected.filter(id => !ids.includes(id));
+  const all = ids.length > 0 && ids.every(id => selected.includes(id));
   const toggle = (id: string) => setSelected(old => old.includes(id) ? old.filter(other => other !== id) : [...old, id]);
   return <section className="section classrooms-section">
-    <div className="section-heading">
-      <div className="heading-title"><h1>选择班级</h1><span className="muted">{known ? `${rooms.filter(r => isOnline(r, now)).length} / ${total} 个班级在线` : `8 年级共 ${total} 个班级`}</span></div>
-      <button className="select-all" onClick={() => setSelected(() => all ? [] : rooms.map(room => room.id))}>{all ? <Check size={17} /> : <Square size={17} />}{all ? '取消全选' : '全选'}</button>
+    <div className="section-heading grade-heading">
+      {status && <h1>选择班级</h1>}
+      {gradePicker}
+      <button className="select-all" onClick={() => setSelected(() => all ? other : [...other, ...ids])}>{all ? <Check size={17} /> : <Square size={17} />}{all ? '取消全选' : '全选'}</button>
     </div>
-    <div className="class-grid">{rooms.map(room => {
-      const on = selected.includes(room.id);
-      return <button key={room.id} className={'class-card ' + (on ? 'selected' : '')} aria-pressed={on} onClick={() => toggle(room.id)}>
-        <span className="class-top"><span className="class-number">{room.id}</span><span className="selection-mark">{on && <Check size={15} strokeWidth={3} />}</span></span>
-        <span className="class-status"><span className={'tiny-dot ' + (known && isOnline(room, now) ? 'online' : '')} />{roomStatus(room, known, now)}</span>
-        {broadcast && muted(room, now) && !room.own && <span className="class-paused">班主任已暂停广播</span>}
+    <div className="class-grid">{ids.map((id, index) => {
+      const on = selected.includes(id);
+      return <button key={id} className={'class-card ' + (on ? 'selected' : '')} aria-pressed={on} onClick={() => toggle(id)}>
+        <span className="class-top"><span className="class-number">{id}</span><span className="selection-mark">{on && <Check size={15} strokeWidth={3} />}</span></span>
+        {status?.(index)}
       </button>;
     })}</div>
+    {other.length > 0 && <div className="other-recipients">
+      <span>另已选 {other.toSorted().join('、')}</span>
+      <button type="button" onClick={() => setSelected(() => [])}>清空全部</button>
+    </div>}
   </section>;
 }

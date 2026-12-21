@@ -14,12 +14,13 @@ public sealed class DeliveryQueue(IBackend backend, IDisplay display, ISpeechSyn
 
     private static TaskCompletionSource NewArrival() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public async Task SyncAsync(CancellationToken ct)
+    public async Task SyncAsync(CancellationToken ct) => await ApplyAsync(await backend.PendingAsync(ct), ct);
+
+    public async Task ApplyAsync(PendingBatch batch, CancellationToken ct)
     {
         await _sync.WaitAsync(ct);
         try
         {
-            var batch = await backend.PendingAsync(ct);
             clock.Sync(batch.ServerNow);
             lock (_lock)
             {

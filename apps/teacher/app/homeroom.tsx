@@ -43,6 +43,21 @@ export function HomeroomPanel({ room, now, ready, busy, onHide, onHideSchedule, 
   </section>;
 }
 
+export function GradePanel({ room, grade, now, busy, ready, onMute }: {
+  room: Classroom; grade: string; now: number; busy: string; ready: boolean;
+  onMute: (from: string | null, until: string | null) => Promise<boolean>;
+}) {
+  const [open, setOpen] = useState(false);
+  const status = muteStatus({ ...room, mute_from: room.grade_from, mute_until: room.grade_until }, now);
+  return <section className="section homeroom-control">
+    <div><strong>{grade}年级广播</strong><p className={status ? 'paused' : 'muted'}>{status || '正常接收'}</p></div>
+    <Button variant="outline" className="action" disabled={!ready || !!busy}
+      onClick={() => status ? void onMute(null, null) : setOpen(true)}>{status ? '解除全年级暂停' : '暂停全年级广播'}</Button>
+    {open && <MuteDialog classroom={grade + '年级所有班级'} now={now} busy={busy} onClose={() => setOpen(false)}
+      onConfirm={(from, until) => onMute(from, until).then(ok => { if (ok) setOpen(false); })} />}
+  </section>;
+}
+
 function MuteDialog({ classroom, now, busy, onClose, onConfirm }: {
   classroom: string; now: number; busy: string; onClose: () => void; onConfirm: (from: string | null, until: string) => void;
 }) {
@@ -104,6 +119,34 @@ export function ClaimPrompt({ classroom, claimed, busy, onClaim, onDismiss }: {
           <div className="confirm-actions">
             <AlertDialogCancel className="action" disabled={!!busy}>取消</AlertDialogCancel>
             <Button type="submit" className="action primary" disabled={!!busy || !!error || !password || repeat !== password}>{busy === 'claim' ? '正在设置…' : '设置密码'}</Button>
+          </div>
+        </form>
+      </AlertDialogContent>
+    </AlertDialog>
+  </>;
+}
+
+export function DirectorClaimPrompt({ grade, busy, onClaim }: {
+  grade: string; busy: string; onClaim: (password: string) => Promise<boolean>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const error = password.length > 0 && password.length < 6 ? '密码至少 6 位' : repeat && repeat !== password ? '两次输入的密码不一致' : '';
+  return <>
+    <div className="feedback info">您是 {grade} 年级主任，设置自己的密码后即可使用年级主任功能。
+      <Button variant="link" onClick={() => setOpen(true)}>设置密码</Button></div>
+    <AlertDialog open={open} onOpenChange={next => { if (!next && !busy) setOpen(false); }}>
+      <AlertDialogContent className="confirm-card">
+        <AlertDialogTitle>设置 {grade} 年级主任密码</AlertDialogTitle>
+        <AlertDialogDescription>以后登录时，填写您的名字和这个密码即可。请不要使用大家共用的密码。</AlertDialogDescription>
+        <form className="claim-form" onSubmit={e => { e.preventDefault(); void onClaim(password).then(ok => { if (ok) setOpen(false); }); }}>
+          <Input type="password" className="login-input" autoComplete="new-password" aria-label="新密码" placeholder="新密码" maxLength={72} value={password} onChange={e => setPassword(e.target.value)} />
+          <Input type="password" className="login-input" autoComplete="new-password" aria-label="再次输入" placeholder="再次输入" maxLength={72} value={repeat} onChange={e => setRepeat(e.target.value)} />
+          {error && <p className="feedback error">{error}</p>}
+          <div className="confirm-actions">
+            <AlertDialogCancel className="action" disabled={!!busy}>取消</AlertDialogCancel>
+            <Button type="submit" className="action primary" disabled={!!busy || !!error || !password || repeat !== password}>{busy === 'director-claim' ? '正在设置…' : '设置密码'}</Button>
           </div>
         </form>
       </AlertDialogContent>

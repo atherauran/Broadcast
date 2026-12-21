@@ -1,8 +1,6 @@
 # Campus Classroom Broadcast System
 
-A broadcast system for a school with six classes (8-1 to 8-6). Teachers send fullscreen announcements, banners, boards, notes and countdowns from a web app; each classroom PC shows them and reads announcements aloud. A seventh `Test` class is for the maintainer's test PC and is visible only to the maintainer account.
-
-The teacher app is live at <https://atherauran.github.io/Broadcast/>.
+A broadcast system for a school with 13 classes (8-1 to 8-6 and 9-1 to 9-7). Teachers send fullscreen announcements, banners, boards, notes and countdowns from a web app; each classroom PC shows them and reads announcements aloud.
 
 ## Components
 
@@ -24,32 +22,9 @@ Supabase provides auth, Postgres, Realtime and storage. Speech is synthesized on
 - **Banners**: a text strip of up to 80 characters at the top or bottom of the screen.
 - **Screen items**: boards (themes, flag-raising button, scheduled publishing), notes, countdowns and day counts. They are server state, kept in memory on the PC, and can be listed, copied, edited and removed together.
 - **Class affairs**: a weekly timetable, duty roster and student birthdays per class. Teachers can add their own subjects, which every teacher can then pick, and edit the grade-wide lesson times. Photos of a printed timetable or birthday list are read in the browser with PaddleOCR.
-- **Devices**: bind and unbind classroom PCs, hide a class's desktop, and let homeroom teachers pause other teachers' broadcasts to their class.
+- **Devices**: teachers can bind PCs. Homeroom teachers can unbind their own PC and pause broadcasts to their class. Grade directors and the maintainer can do both across their grades.
 - **File transfers**: one file of up to 10 MiB to selected classes, saved to each PC's desktop.
-- **Bazaar statistics**: a live ranking window with an append-only ledger and corrections.
 - **Teacher feedback**: teachers submit requests and bugs in the app, and the maintainer replies there.
-
-## Usage report
-
-Generate a tall PNG from Supabase with weekly trends, classroom and teacher activity, delivery reliability, feature counts, and a send-time heatmap. The report excludes the Test classroom.
-
-Install the existing renderer dependency with `npm --prefix apps/teacher ci`. In an ignored `.env.usage-report` file at the repository root, set `SUPABASE_URL` and `SUPABASE_SECRET_KEY` using your [project's server-side API key](https://supabase.com/docs/guides/getting-started/api-keys). A legacy key can be set as `SUPABASE_SERVICE_ROLE_KEY` instead. Keep that key in the local report environment.
-
-```bash
-# Last complete calendar month
-node --env-file=.env.usage-report scripts/usage-report.mjs
-
-# Simplified Chinese
-node --env-file=.env.usage-report scripts/usage-report.mjs --lang zh-CN
-
-# Custom dates and a PNG without teacher names
-node --env-file=.env.usage-report scripts/usage-report.mjs \
-  --from 2026-09-01 --to 2026-11-30 --hide-teachers --output artifacts/fall-usage.png
-```
-
-Dates are inclusive in Asia/Shanghai time. Weekly charts group seven days at a time starting on the first report date. The heatmap covers 07:00–18:00 local time. The default output is `artifacts/usage-report-<from>_<to>.png`, with `-zh-CN` added for Simplified Chinese.
-
-One broadcast produces one delivery per included classroom. A sticky note counts once per classroom when it is added, including notes that are scheduled, expired, or later removed. Teacher activity follows the signature stored with each broadcast or note and combines known homeroom aliases. A display or audio playback is confirmed when the classroom app has recorded its receipt.
 
 ## Development
 

@@ -17,7 +17,20 @@ internal static class WindowLayer
     public static void ShowPassive(Window window)
     {
         window.ShowActivated = false;
+        var card = window is StateWindow && !window.ShowInTaskbar;
+        if (card) HideFromSwitcher(window);
         window.Show();
+        // Avalonia can recompute native styles while showing a window.
+        if (card) HideFromSwitcher(window);
+    }
+
+    private static void HideFromSwitcher(Window window)
+    {
+        if (!OperatingSystem.IsWindows() || Handle(window) is not { } hwnd) return;
+        const int extendedStyle = -20, toolWindow = 0x80, appWindow = 0x40000;
+        var style = GetWindowLongW(hwnd, extendedStyle);
+        var updated = (style | toolWindow) & ~appWindow;
+        if (style != updated) SetWindowLongW(hwnd, extendedStyle, updated);
     }
 
     // Normal windows slide in under a running slideshow or fullscreen video, so they are next in line at break.
@@ -48,6 +61,8 @@ internal static class WindowLayer
     // QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN and QUNS_PRESENTATION_MODE.
     private static bool LessonRunning() => SHQueryUserNotificationState(out var state) == 0 && state is 2 or 3 or 4;
 
+    [DllImport("user32.dll")] private static extern int GetWindowLongW(IntPtr window, int index);
+    [DllImport("user32.dll")] private static extern int SetWindowLongW(IntPtr window, int index, int value);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);

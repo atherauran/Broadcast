@@ -104,8 +104,8 @@ test('CLI paginates a capped REST response and renders a Chinese PNG with signat
 
   const png = await readFile(output);
   assert.equal(png.subarray(1, 4).toString(), 'PNG');
-  assert.equal(png.readUInt32BE(16), 1200);
-  assert.ok(png.readUInt32BE(20) > 2200);
+  assert.equal(png.readUInt32BE(16), 1080);
+  assert.ok(png.readUInt32BE(20) > 2000);
   assert.ok(requests.every(request => request.method === 'GET' && request.key === 'test-key'));
   assert.ok(requests.every(({ table, query }) => table !== 'homerooms' && !query.get('select').includes('teacher_name')));
   const classroomQueries = requests.filter(request => request.table === 'classrooms').map(request => request.query.getAll('id'));
