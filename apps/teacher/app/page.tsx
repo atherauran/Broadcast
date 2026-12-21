@@ -12,7 +12,7 @@ import { CLASSROOM_IDS, DEFAULT_BELLS, SUBJECTS, TEST_CLASSROOM, boardEntries, i
   type BirthdayList, type Feedback, type FeedbackKind, type FeedbackStatus, type SavedBoard, type Bells, type Schedule, type Subject, type Timetable } from '@/lib/domain';
 import { Login } from './login';
 import { Compose } from './compose/compose';
-import { blankBoard, initialDrafts, type Drafts, type Patch } from './compose/drafts';
+import { blankBoard, initialDrafts, MAX_ALERT_REPEATS, type Drafts, type Patch } from './compose/drafts';
 import { History, Receipts, broadcastMeta, time } from './history';
 import { OnScreen } from './on-screen';
 import { Previews } from './previews';
@@ -474,7 +474,7 @@ export default function App() {
   function resend(item: Broadcast) {
     if (item.style === 'banner') { patch('banner', { body: item.body, emotion: item.emotion, position: item.banner_position }); setKind('banner'); }
     else {
-      patch('alert', { body: item.body, sourceId: item.id, repeatCount: item.repeat_count, autoClose: item.auto_close, emotion: item.emotion, voiceType: item.voice_type });
+      patch('alert', { body: item.body, sourceId: item.id, repeatCount: Math.min(item.repeat_count, MAX_ALERT_REPEATS), autoClose: item.auto_close, emotion: item.emotion, voiceType: item.voice_type });
       setKind('alert');
     }
     restoreRecipients(item.deliveries.map(d => d.classroom_id));

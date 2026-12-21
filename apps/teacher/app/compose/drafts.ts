@@ -1,5 +1,6 @@
 import type { BannerPosition, BoardTheme, Emotion, NoteColor } from '@/lib/domain';
 
+export const MAX_ALERT_REPEATS = 3;
 export interface AlertDraft { body: string; repeatCount: number; autoClose: boolean; emotion: Emotion; voiceType: number; sourceId: string | null }
 export interface BannerDraft { body: string; emotion: Emotion; position: BannerPosition }
 // publishAt (here and on notes) is empty to publish right away; draftId is the saved board being edited, if any.

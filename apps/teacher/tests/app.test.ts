@@ -111,6 +111,7 @@ it('collects every blank before replacing the broadcast text', async () => {
 it('picks the type first and shows only the options that apply', async () => {
   const radio = (label: string) => Array.from(host.querySelectorAll<HTMLButtonElement>('.kind-card')).find(b => b.textContent === label)!;
   expect(radio('全屏广播').getAttribute('aria-pressed')).toBe('true');
+  expect(Array.from(host.querySelectorAll('[aria-label="播报几遍"] button'), button => button.textContent)).toEqual(['0', '1', '2', '3']);
   await act(async () => radio('横幅').click());
   expect(host.textContent).toContain('横幅内容'); expect(host.textContent).toContain('屏幕底部');
   expect(host.textContent).not.toContain('播报几遍'); expect(host.textContent).not.toContain('试听');

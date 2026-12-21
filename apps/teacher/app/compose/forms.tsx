@@ -7,7 +7,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui
 import { ALERT_LIMIT, BANNER_LIMIT, BOARD_ENTRIES, BOARD_ENTRY_LIMIT, BOARD_TEMPLATES, BOARD_THEMES, COUNTDOWN_MINUTES, NOTE_COLORS, NOTE_FONTS, NOTE_LIMIT, TEMPLATES,
   chars, daysUntil, fillTemplate, localInput, moveEntry, nextAt, pastedLines, soonTime, templateBlanks, weekday, type BoardTheme } from '@/lib/domain';
 import { Choices, EmotionPicker, EndPicker, Option, PublishPicker, TimeSelect, VoicePicker } from './fields';
-import { blankBoard, type AlertDraft, type BannerDraft, type BoardDraft, type CountdownDraft, type NoteDraft } from './drafts';
+import { blankBoard, MAX_ALERT_REPEATS, type AlertDraft, type BannerDraft, type BoardDraft, type CountdownDraft, type NoteDraft } from './drafts';
 
 function Heading({ title, hint, length, limit, extra, action }: {
   title: string; hint?: string; length?: number; limit?: number; extra?: ReactNode; action?: ReactNode;
@@ -36,7 +36,7 @@ export function AlertForm({ draft, onChange, onError }: { draft: AlertDraft; onC
       {TEMPLATES.map(item => <button type="button" key={item.text} className="template-chip" onClick={() => pickTemplate(item.text)}>{item.label}</button>)}
     </div>
     <div className="broadcast-options">
-      <Choices legend="播报几遍" compact value={draft.repeatCount} options={[0, 1, 2, 3, 4].map(id => ({ id, label: String(id) }))}
+      <Choices legend="播报几遍" compact value={draft.repeatCount} options={Array.from({ length: MAX_ALERT_REPEATS + 1 }, (_, id) => ({ id, label: String(id) }))}
         onChange={repeatCount => onChange({ repeatCount })} />
       <Choices legend="完成后" value={draft.autoClose ? 'auto' : 'manual'} options={[{ id: 'auto', label: '自动关闭' }, { id: 'manual', label: '保留，手动关闭' }]}
         onChange={value => onChange({ autoClose: value === 'auto' })} />
