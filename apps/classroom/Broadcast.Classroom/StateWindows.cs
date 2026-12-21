@@ -365,7 +365,7 @@ internal sealed class NotesWindow : StateWindow
         foreach (var card in _cards.Children.OfType<Border>())
         {
             card.MaxHeight = height;
-            foreach (var scroll in card.GetLogicalDescendants().OfType<ScrollViewer>()) scroll.MaxHeight = Math.Max(24, height - (card.Tag as string == "duty-card" ? 100 : 64));
+            foreach (var scroll in card.GetLogicalDescendants().OfType<ScrollViewer>()) scroll.MaxHeight = Math.Max(24, height - (card.Tag as string == "roster-card" ? 72 : 64));
         }
         _scroller.MaxWidth = Screens.Primary is { } screen ? Math.Max(ColumnWidth, screen.WorkingArea.Width / screen.Scaling - ScreenMargin * 2 - Inner) : 1800;
         PlaceRight(ContentSize().Width);
@@ -378,7 +378,11 @@ internal sealed class NotesWindow : StateWindow
         if (birthdays.Count > 0) _cards.Children.Add(BirthdayArt.Card(birthdays, today));
         foreach (var note in notes)
         {
-            if (note.Content.Duty) { _cards.Children.Add(DutyCard(note)); continue; }
+            if (note.Content.Duty || note.Content.Title is { Length: > 0 })
+            {
+                _cards.Children.Add(RosterCard(note));
+                continue;
+            }
             var author = Text("— " + note.TeacherName, 14, "#4B5563");
             author.HorizontalAlignment = HorizontalAlignment.Right; author.Margin = new Thickness(0, 4, 0, 0);
             _cards.Children.Add(new Border
@@ -395,18 +399,29 @@ internal sealed class NotesWindow : StateWindow
     }
 
 
-    private static Border DutyCard(DisplayItem item) => new()
+    private static Border RosterCard(DisplayItem item)
     {
-        Tag = "duty-card", Width = ColumnWidth, Padding = new Thickness(16, 14), CornerRadius = new CornerRadius(12),
-        Background = new SolidColorBrush(Color.Parse("#F0F6FF")), BorderBrush = new SolidColorBrush(Color.Parse("#93B4DE")), BorderThickness = new Thickness(1),
-        Child = new StackPanel { Spacing = 10, Children = {
-            Text("今日值日", 24, "#1E4D81", FontWeight.Bold),
-            new Border { Height = 1, Background = new SolidColorBrush(Color.Parse("#BCD0EA")) },
-            new ScrollViewer { Content = Text(item.Content.Text ?? "", 20, "#243B53", FontWeight.Medium),
-                HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-                VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto },
-        } },
-    };
+        var duty = item.Content.Duty;
+        var body = item.Content.Text ?? "";
+        // Keep Chinese names together when the card wraps at a list separator.
+        if (!duty)
+            body = string.Join("\n", body.Split('\n').Select(line => line.Contains('、')
+                ? string.Join("\u3000", line.Split('、').Select(name => string.Join("\u2060", name.EnumerateRunes())))
+                : System.Text.RegularExpressions.Regex.Replace(line, @"（(\d+)\.(\d+)\s*班(?:教室)?）", "（$1-$2班）")));
+        return new()
+        {
+            Tag = "roster-card", Width = ColumnWidth, Padding = new Thickness(14, 10), CornerRadius = new CornerRadius(12),
+            Background = new SolidColorBrush(Color.Parse(duty ? "#F0F6FF" : "#FFF5E9")),
+            BorderBrush = new SolidColorBrush(Color.Parse(duty ? "#93B4DE" : "#D9AC7F")), BorderThickness = new Thickness(1),
+            Child = new StackPanel { Spacing = 5, Children = {
+                Text(duty ? "今日值日" : item.Content.Title!, 21, duty ? "#1E4D81" : "#864116", FontWeight.Bold),
+                new Border { Height = 1, Background = new SolidColorBrush(Color.Parse(duty ? "#BCD0EA" : "#E6C7A9")) },
+                new ScrollViewer { Content = Text(body, 20, "#243B53", FontWeight.Medium),
+                    HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                    VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto },
+            } },
+        };
+    }
 }
 
 // Long-term day counts stack at the top right, soonest first, above the timetable; like it, other windows can cover them.

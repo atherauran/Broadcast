@@ -68,6 +68,30 @@ beforeAll(async () => {
 afterAll(async () => { await db?.close(); });
 
 describe('database contract and RLS (real PostgreSQL engine)', () => {
+  it('delivers scheduled detention and prior-week lateness only to that class, respecting both switches', async () => {
+    await db.exec('reset role; begin');
+    try {
+      const monday = "date_trunc('week',now() at time zone 'Asia/Shanghai')::date";
+      const feed = `jsonb_build_object('ok', true, 'term',jsonb_build_object('first',d-14,'lastDay',d+20),
+        'detention',jsonb_build_array(jsonb_build_object('date',d+1,'className','8.1','name','甲','location','308'),
+          jsonb_build_object('date',d-1,'className','8.1','name','乙')),
+        'late',jsonb_build_array(jsonb_build_object('date',d-7,'className','8.1','name','丙'),
+          jsonb_build_object('date',d-1,'className','8.1','name','丙'),
+          jsonb_build_object('date',d,'className','8.1','name','丁')))`;
+      await db.exec(`select roster.refresh(${feed}, d) from (select ${monday} d) x`);
+      const notes = await screen(first);
+      expect(notes.map(n => n.content.text)).toEqual([expect.stringContaining('308\n甲'), '丙']);
+      expect(await screen(second)).toEqual([]);
+      await identity(admin, 'admin', true);
+      await db.exec("select set_roster_enabled('8-1',false)");
+      expect(await screen(first)).toEqual([]);
+      await identity(admin, 'admin', true);
+      await db.exec("select set_roster_enabled('8-1',true); select set_screen_hidden('8-1',true)");
+      expect(await screen(first)).toEqual([]);
+      await identity(admin, 'admin');
+      await expect(db.query("select set_roster_enabled('8-1',false)")).rejects.toThrow('无权');
+    } finally { await db.exec('rollback; reset role'); }
+  });
   it('restricts preview controls, object access and versions to the current authorization', async () => {
     const enable = (value: boolean) => scalar("select set_screen_preview('8-1',$1)", [value]);
     const count = () => scalar("select count(*)::int from storage.objects where bucket_id='screen-previews'");
@@ -746,6 +770,8 @@ describe('homeroom teachers', () => {
     const rooms = await scalar<Array<Record<string, unknown>>>("select classroom_status()->'classrooms'");
     expect(rooms.find(r => r.id === '8-3')).toMatchObject({ manage: false, own: false, homeroom: { teacher_name: 'Ms.Tong', claimed: true, mine: false } });
     await identity(homeroom, 'admin');
+    await db.query("select set_roster_enabled('8-3',false)");
+    await expect(db.query("select set_roster_enabled('8-4',false)")).rejects.toThrow('无权');
     await db.query("select set_screen_hidden('8-3', false)"); await db.query("select set_schedule('8-3', $1, 'Ms.Tong')", [week]);
     expect((await scalar<Array<Record<string, unknown>>>("select classroom_status()->'classrooms'")).find(r => r.id === '8-3'))
       .toMatchObject({ manage: true, own: true, homeroom: { mine: true } });
@@ -796,6 +822,9 @@ describe('homeroom teachers', () => {
     await identity(homeroom, 'admin');
     await db.query("select set_broadcast_mute('8-3', null, now() + interval '2 hours')");
     await identity(director, 'admin');
+    await db.query("select set_roster_enabled('8-3',true)");
+    await db.query("select set_roster_enabled('8-4',true)");
+    await expect(db.query("select set_roster_enabled('9-4',true)")).rejects.toThrow('无权');
     expect(await scalar("select director_for_name('director')")).toBe('8');
     expect(await scalar("select can_manage('8-3')")).toBe(true);
     await db.query("select set_schedule_hidden('8-3', true)");

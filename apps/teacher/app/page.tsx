@@ -726,6 +726,10 @@ export default function App() {
           });
           setSchedules(old => old.map(item => changes[item.classroom_id] ? { ...item, makeup_days: changes[item.classroom_id] } : item));
         }) : undefined}
+        onRoster={(room, enabled) => run('roster', async () => {
+          await rpc('set_roster_enabled', { p_classroom: room.id, p_enabled: enabled });
+          await refreshRooms();
+        })}
         onPreview={room => run('preview', async () => {
           await rpc('set_screen_preview', { p_classroom: room.id, p_enabled: !room.preview_enabled });
           await refreshRooms();

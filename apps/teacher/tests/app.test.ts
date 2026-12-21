@@ -403,7 +403,8 @@ it('lets a homeroom teacher clear the screen, hide the timetable and lift a paus
 it('leaves the desktop and timetable buttons to the homeroom teacher of a claimed class', async () => {
   const claimed: Classroom = { id: '8-2', device_id: 'pc', device_name: null, connected: true, last_seen_at: null, manage: false,
     homeroom: { teacher_name: 'Mr. Steven', claimed: true, mine: false } };
-  const render = (room: Classroom) => act(async () => root.render(createElement(Devices, { rooms: [room], now: 0, ready: true, busy: '',
+  const onRoster = vi.fn().mockResolvedValue(true);
+  const render = (room: Classroom) => act(async () => root.render(createElement(Devices, { onRoster, rooms: [room], now: 0, ready: true, busy: '',
     onBack: vi.fn(), onUnbind: vi.fn(), onHide: vi.fn(), onHideSchedule: vi.fn() })));
   const labels = () => [...host.querySelectorAll('button')].map(b => b.textContent);
   await render(claimed);
@@ -411,6 +412,13 @@ it('leaves the desktop and timetable buttons to the homeroom teacher of a claime
   expect(labels()).not.toContain('隐藏桌面'); expect(labels()).not.toContain('隐藏课表'); expect(labels()).not.toContain('解绑');
   await render({ ...claimed, manage: true, own: true, can_unbind: true, manages_grade: false, homeroom: { ...claimed.homeroom!, mine: true } });
   expect(labels()).toContain('隐藏桌面'); expect(labels()).toContain('隐藏课表'); expect(labels()).toContain('解绑');
+  await click('隐藏留堂和迟到名单');
+  expect(onRoster).toHaveBeenCalledWith(expect.objectContaining({ id: '8-2' }), false);
+  await render({ ...claimed, own: true, roster_enabled: false });
+  await click('显示留堂和迟到名单');
+  expect(onRoster).toHaveBeenLastCalledWith(expect.objectContaining({ id: '8-2' }), true);
+  await render({ ...claimed, id: '9-2', own: true });
+  expect(host.textContent).not.toContain('留堂和迟到名单');
   await render({ ...claimed, manage: true, own: true, can_unbind: true });
   expect(labels()).toContain('解绑');
   expect(labels()).toContain('隐藏桌面'); expect(labels()).toContain('隐藏课表');

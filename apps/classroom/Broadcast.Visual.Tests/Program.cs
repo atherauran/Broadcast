@@ -281,10 +281,24 @@ var ordinary = Item("note", new DisplayContent(Text: "普通绿色便签", Color
 var dutyWindow = new NotesWindow();
 dutyWindow.Present([dutyNote, ordinary], [], today); dutyWindow.Show(); Dispatcher.UIThread.RunJobs();
 var dutyCard = (Border)dutyWindow.Cards.Children[0]; var greenCard = (Border)dutyWindow.Cards.Children[1];
-if (dutyCard.Tag as string != "duty-card" || dutyCard.Background?.ToString() == greenCard.Background?.ToString()
-    || !dutyCard.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "今日值日")) throw new Exception("duty: distinct card styling missing");
+if (dutyCard.Tag as string != "roster-card" || dutyCard.Background?.ToString() == greenCard.Background?.ToString()
+    || !dutyCard.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "今日值日" && t.FontSize == 21)) throw new Exception("duty: distinct card styling missing");
 AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Dispatcher.UIThread.RunJobs();
 using (var frame = dutyWindow.CaptureRenderedFrame()) frame?.Save(Path.Combine(output, "duty-card.png"));
+if (Environment.GetEnvironmentVariable("BROADCAST_ROSTER_CAPTURE") is { } capture)
+{
+    var cards = System.Text.Json.JsonSerializer.Deserialize<DisplayItem[]>(File.ReadAllText(capture), Json.Options)!;
+    var rosters = new NotesWindow();
+    rosters.Present(cards, [], today);
+    WindowLayer.ShowBehindLesson(rosters);
+    Dispatcher.UIThread.RunJobs();
+    if (rosters.Cards.Children.Count != cards.Length || rosters.ShowInTaskbar || rosters.ShowActivated)
+        throw new Exception("weekly roster layout or activation failed");
+    AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Dispatcher.UIThread.RunJobs();
+    using var frame = rosters.CaptureRenderedFrame();
+    frame!.Save(Path.Combine(output, "weekly-rosters.png"));
+    rosters.Dismiss();
+}
 dutyWindow.Dismiss();
 Console.WriteLine("PASS duty: dedicated card distinct from green notes");
 

@@ -10,7 +10,8 @@ const makeupScopes = { '8': '八年级', '9': '九年级', Test: 'Test 班' };
 type MakeupScope = keyof typeof makeupScopes;
 type SetMakeup = (scope: MakeupScope, date: string, weekday: number | null) => Promise<boolean>;
 
-export function Devices({ rooms, schedules = [], onMakeup, now, ready, busy, onBack, onPreview, onUnbind, onHide, onHideSchedule }: {
+export function Devices({ rooms, schedules = [], onMakeup, now, ready, busy, onBack, onRoster, onPreview, onUnbind, onHide, onHideSchedule }: {
+  onRoster?: (room: Classroom, enabled: boolean) => Promise<boolean>;
   onPreview?: (room: Classroom) => Promise<boolean>;
   schedules?: Schedule[]; onMakeup?: SetMakeup;
   rooms: Classroom[]; now: number; ready: boolean; busy: string; onBack: () => void; onUnbind: (room: Classroom) => Promise<boolean>;
@@ -28,6 +29,8 @@ export function Devices({ rooms, schedules = [], onMakeup, now, ready, busy, onB
       {room.own && <div className="device-actions">
         <Button variant="outline" className="action" disabled={!ready || !!busy} onClick={() => void onHide(room, !room.screen_hidden)}>{room.screen_hidden ? '恢复桌面' : '隐藏桌面'}</Button>
         <Button variant="outline" className="action" disabled={!ready || !!busy} onClick={() => void onHideSchedule(room, !room.schedule_hidden)}>{room.schedule_hidden ? '显示课表' : '隐藏课表'}</Button>
+        {onRoster && room.id.startsWith('8-') && <Button variant="outline" className="action" disabled={!ready || !!busy}
+          onClick={() => void onRoster(room, room.roster_enabled === false)}>{room.roster_enabled === false ? '显示留堂和迟到名单' : '隐藏留堂和迟到名单'}</Button>}
         {onPreview && <Button variant="outline" className="action" disabled={!room.device_id || !ready || !!busy}
           onClick={() => void onPreview(room)}>{room.preview_enabled ? '关闭屏幕预览' : '开启屏幕预览'}</Button>}
         {room.can_unbind && <Button variant="outline" className="action" disabled={!room.device_id || !ready || !!busy} onClick={() => setConfirmRoom(room)}>解绑</Button>}
