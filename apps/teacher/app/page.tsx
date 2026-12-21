@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { RealtimePostgresChangesPayload, Session } from '@supabase/supabase-js';
+import { isAuthRetryableFetchError, type RealtimePostgresChangesPayload, type Session } from '@supabase/supabase-js';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { ArrowUpRight, AudioLines, Cake, CalendarDays, Clock3, FileUp, LogOut, MessageSquareText, MonitorPlay, Monitor, Radio, Settings2, WifiOff, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -43,7 +43,7 @@ const endsAt = (endAt: string, start: number) => new Date(endAt || endOfDay(star
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
-  const [authReady, setAuthReady] = useState(!configured);
+  const [auth, setAuth] = useState<'restoring' | 'retry' | 'ready'>(configured ? 'restoring' : 'ready');
   const [password, setPassword] = useState('');
   const [loginName, setLoginName] = useState('');
   const [teacherName, setTeacherName] = useState(rememberedTeacher);
@@ -107,23 +107,28 @@ export default function App() {
   useEffect(() => {
     if (!supabase) return;
     let mounted = true;
+    const timeout = window.setTimeout(() => setAuth('retry'), 5000);
     void supabase.auth.getSession().then(async ({ data, error }) => {
       if (!mounted) return;
+      if (isAuthRetryableFetchError(error)) { setAuth('retry'); return; }
       if (error) setError('登录状态读取失败，请重新登录');
       if (data.session && !validTeacherName(rememberedTeacher())) {
         await supabase!.auth.signOut({ scope: 'local' });
         if (!mounted) return;
-        setSession(null); setTeacherName(''); setSignAs(null); setAuthReady(true);
+        setSession(null); setTeacherName(''); setSignAs(null); setAuth('ready');
         return;
       }
-      setSession(data.session); setAuthReady(true);
-    });
+      setSession(data.session); setAuth('ready');
+    }).catch(() => {
+      if (mounted) setAuth('retry');
+    }).finally(() => clearTimeout(timeout));
     const { data } = supabase.auth.onAuthStateChange((event, current) => {
       if (event === 'INITIAL_SESSION') return;
-      setSession(current); setAuthReady(true);
+      clearTimeout(timeout);
+      setSession(current); setAuth('ready');
       if (!current) setLiveUser(null);
     });
-    return () => { mounted = false; data.subscription.unsubscribe(); };
+    return () => { mounted = false; clearTimeout(timeout); data.subscription.unsubscribe(); };
   }, []);
   useEffect(() => {
     const online = () => setNetwork(true);
@@ -537,7 +542,14 @@ export default function App() {
   const homeroomAccount = !!session?.user.email?.startsWith('homeroom-');
   const showClaim = homeroom && !homeroomAccount && !maintainer && (!homeroom.claimed || !claimSeen);
 
-  if (configured && !authReady) return <main className="login-shell"><output className="loading-state"><LoadingIndicator /><p>正在恢复登录…</p></output></main>;
+  if (auth !== 'ready') return <main className="login-shell">
+    <div className="loading-state">
+      {auth === 'restoring' ? <output className="loading-state"><LoadingIndicator /><p>正在恢复登录…</p></output> : <>
+        <output>暂时无法恢复登录，请检查网络后重试。</output>
+        <Button onClick={() => window.location.reload()}>重试</Button>
+      </>}
+    </div>
+  </main>;
   if (configured && !session) return <Login name={loginName} setName={setLoginName} password={password} setPassword={setPassword}
     error={error} busy={busy} network={network} onSubmit={() => void login()} />;
   if (configured && (initialLoaded !== userId || homeroomLoaded !== `${userId}:${teacherName}`)) return <main className="login-shell">

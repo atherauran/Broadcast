@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { DEFAULT_BELLS, SUBJECTS } from '../lib/domain';
 
 const mock = vi.hoisted(() => ({
+  restore: vi.fn(),
   schedule: vi.fn(),
   rooms: vi.fn(),
   overview: vi.fn(),
@@ -26,7 +27,7 @@ vi.mock('@/lib/api', async importOriginal => {
     configured: true,
     supabase: {
       auth: {
-        getSession: async () => ({ data: { session }, error: null }),
+        getSession: async () => { await mock.restore(); return { data: { session }, error: null }; },
         onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
       },
       channel: () => channel,
@@ -43,8 +44,11 @@ vi.mock('@/lib/api', async importOriginal => {
 });
 import App from '../app/page';
 
-it('holds editable content until the initial data is ready', async () => {
+it('offers a retry for slow login recovery and opens the composer once the initial data is ready', async () => {
+  vi.useFakeTimers();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  let restore!: () => void;
+  mock.restore.mockReturnValueOnce(new Promise<void>(resolve => { restore = resolve; }));
   localStorage.setItem('broadcast-teacher-session-v2', '王老师');
   let finish!: (value: []) => void;
   mock.schedule.mockReturnValue(new Promise<[]>(resolve => { finish = resolve; }));
@@ -59,6 +63,11 @@ it('holds editable content until the initial data is ready', async () => {
   const root = createRoot(host);
   try {
     await act(async () => root.render(<App />));
+    expect(host.textContent).toContain('正在恢复登录');
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(host.textContent).toContain('暂时无法恢复登录');
+    expect(host.querySelector('button')?.textContent).toBe('重试');
+    await act(async () => restore());
     expect(host.textContent).toContain('正在加载');
     expect(host.querySelector('textarea')).toBeNull();
     await act(async () => mock.handlers.get('devices')!({ eventType: 'UPDATE', new: {
@@ -77,6 +86,7 @@ it('holds editable content until the initial data is ready', async () => {
     await act(async () => root.unmount());
     host.remove();
     localStorage.clear();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   }
 });
