@@ -12,7 +12,7 @@ describe('truthful device status', () => {
     expect(deliveryStatus({ ...d, playback_started_at: 'time' }, b, now + 60_000).label).toBe('播放中');
   });
   it('keeps text-only distinct from played', () => { expect(deliveryStatus({ ...d, displayed_at: 'time', audio_error: 'failed', finished_at: 'time' }, b, now).label).toBe('语音失败，仅显示文字'); });
-  it('requires nonempty text with a 300 code point limit', () => { expect(validAlert('  ')).toBe(false); expect(validAlert('🎒'.repeat(300))).toBe(true); expect(validAlert('字'.repeat(301))).toBe(false); });
+  it('requires nonempty text with a 200 code point limit', () => { expect(validAlert('  ')).toBe(false); expect(validAlert('🎒'.repeat(200))).toBe(true); expect(validAlert('字'.repeat(201))).toBe(false); });
 });
 describe('display styles', () => {
   const local = new Date(2026, 9, 4, 14, 3).getTime();

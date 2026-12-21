@@ -442,7 +442,7 @@ export default function App() {
     void run('send', async () => {
       if (kind === 'alert') {
         const a = drafts.alert;
-        await sendBroadcast({ p_body: a.body, p_source: a.sourceId, p_repeat_count: a.repeatCount, p_auto_close: a.autoClose, p_emotion: a.emotion,
+        await sendBroadcast({ p_body: a.body.trim(), p_source: a.sourceId, p_repeat_count: a.repeatCount, p_auto_close: a.autoClose, p_emotion: a.emotion,
           p_voice_type: a.voiceType, p_style: 'fullscreen', p_banner_position: 'top' });
         patch('alert', { sourceId: null });
       } else if (kind === 'banner') {

@@ -361,6 +361,10 @@ h2 { font-size: 18px; font-weight: 650; }
 .sign-as input { width: 120px; height: 42px; }
 .screen-hidden { color: #8c5c08; }
 .device-actions { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
+@media (max-width: 700px) {
+  .device-actions { gap: 6px; }
+  .device-actions .action { padding-inline: 8px; }
+}
 @media (max-width: 480px) {
   .board-entry-row { flex-wrap: wrap; gap: 4px; }
   .entry-actions { margin-left: auto; }

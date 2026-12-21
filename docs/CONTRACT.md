@@ -1,6 +1,6 @@
 # API Contract
 
-All times are UTC ISO 8601 and all IDs are UUIDs. Broadcast text is limited to 300 Unicode code points. Admin status comes from Supabase Auth's `app_metadata.role=admin`. The device UID is `devices.id`, and the active binding is determined by `classrooms.device_id`. Besides 8-1 to 8-6 and 9-1 to 9-7 there is a `Test` classroom for testing; broadcasts, display items and file transfers can target both grades in a single request, including Test for the maintainer, and the teacher app hides it and everything sent only there from every account but the maintainer.
+All times are UTC ISO 8601 and all IDs are UUIDs. New fullscreen broadcasts are limited to 200 Unicode code points. Admin status comes from Supabase Auth's `app_metadata.role=admin`. The device UID is `devices.id`, and the active binding is determined by `classrooms.device_id`. Besides 8-1 to 8-6 and 9-1 to 9-7 there is a `Test` classroom for testing; broadcasts, display items and file transfers can target both grades in a single request, including Test for the maintainer, and the teacher app hides it and everything sent only there from every account but the maintainer.
 
 ## Edge Function
 

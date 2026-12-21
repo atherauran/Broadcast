@@ -13,11 +13,11 @@ async function identity(id: string, role = 'device', maintainer = false) {
   await db.exec('set role authenticated');
 }
 async function scalar<T>(sql: string, args: unknown[] = []) { return Object.values((await db.query<Record<string, T>>(sql, args)).rows[0])[0]; }
-async function create(targets = ['8-1']) {
+async function create(targets = ['8-1'], body = '请同学们回到教室。') {
   const id = crypto.randomUUID();
   await identity(admin, 'admin');
   await db.query('select create_broadcast($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
-    [id, '请同学们回到教室。', targets, null, '王老师', 2, false, 'warning', 101013, 'fullscreen', 'top']);
+    [id, body, targets, null, '王老师', 2, false, 'warning', 101013, 'fullscreen', 'top']);
   return id;
 }
 async function show(kind: string, content: object, targets = ['8-1'], extra: { end?: string; duration?: number; start?: string } = {}) {
@@ -165,6 +165,20 @@ describe('database contract and RLS (real PostgreSQL engine)', () => {
       [id, '请同学们回到教室。', ['8-1'], null, '王老师', 2, false, 'warning', 101013, 'fullscreen', 'top']);
     expect(await scalar<number>('select count(*)::int from deliveries where broadcast_id=$1', [id])).toBe(1);
     expect(await scalar<number>('select extract(epoch from expires_at-created_at)::int from broadcasts where id=$1', [id])).toBe(30);
+  });
+  it('limits new fullscreen broadcasts to 200 Unicode characters and permits retries of older sends', async () => {
+    const limit = '🎒'.repeat(200);
+    const legacy = limit + '字';
+    const id = await create(['8-1'], limit);
+    expect(await scalar('select body from broadcasts where id=$1', [id])).toBe(limit);
+    await expect(create(['8-1'], legacy)).rejects.toThrow('全屏广播最多 200 字');
+
+    await db.exec('reset role');
+    await db.query('update broadcasts set body=$2 where id=$1', [id, legacy]);
+    await identity(admin, 'admin');
+    expect(await scalar('select create_broadcast($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+      [id, legacy, ['8-1'], null, '王老师', 2, false, 'warning', 101013, 'fullscreen', 'top'])).toBe(id);
+    expect(await scalar('select count(*)::int from deliveries where broadcast_id=$1', [id])).toBe(1);
   });
   it('delivers the teacher name and presentation options to the classroom', async () => {
     await create(); await identity(first);

@@ -30,9 +30,9 @@ export function Devices({ rooms, schedules = [], onMakeup, now, ready, busy, onB
         <Button variant="outline" className="action" disabled={!ready || !!busy} onClick={() => void onHide(room, !room.screen_hidden)}>{room.screen_hidden ? '恢复桌面' : '隐藏桌面'}</Button>
         <Button variant="outline" className="action" disabled={!ready || !!busy} onClick={() => void onHideSchedule(room, !room.schedule_hidden)}>{room.schedule_hidden ? '显示课表' : '隐藏课表'}</Button>
         {onRoster && room.id.startsWith('8-') && <Button variant="outline" className="action" disabled={!ready || !!busy}
-          onClick={() => void onRoster(room, room.roster_enabled === false)}>{room.roster_enabled === false ? '显示留堂和迟到名单' : '隐藏留堂和迟到名单'}</Button>}
+          onClick={() => void onRoster(room, room.roster_enabled === false)}>{room.roster_enabled === false ? '显示留堂名单' : '隐藏留堂名单'}</Button>}
         {onPreview && <Button variant="outline" className="action" disabled={!room.device_id || !ready || !!busy}
-          onClick={() => void onPreview(room)}>{room.preview_enabled ? '关闭屏幕预览' : '开启屏幕预览'}</Button>}
+          onClick={() => void onPreview(room)}>{room.preview_enabled ? '关闭监控' : '开启监控'}</Button>}
         {room.can_unbind && <Button variant="outline" className="action" disabled={!room.device_id || !ready || !!busy} onClick={() => setConfirmRoom(room)}>解绑</Button>}
       </div>}
     </div>)}

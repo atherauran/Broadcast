@@ -2,7 +2,7 @@ import { useId } from 'react';
 import { ClipboardList, Megaphone, PanelTop, Send, StickyNote, Timer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { KINDS, countdownError, endError, publishError, validAlert, validBanner, validBoard, validNote, validTeacherName, type Classroom, type Kind, type SavedBoard } from '@/lib/domain';
+import { ALERT_LIMIT, KINDS, chars, countdownError, endError, publishError, validAlert, validBanner, validBoard, validNote, validTeacherName, type Classroom, type Kind, type SavedBoard } from '@/lib/domain';
 import { ClassPicker } from '../class-picker';
 import { AlertForm, BannerForm, BoardForm, CountdownForm, NoteForm } from './forms';
 import { SavedBoards } from './saved-boards';
@@ -11,9 +11,11 @@ import type { Drafts, Patch } from './drafts';
 const icons = { alert: Megaphone, banner: PanelTop, board: ClipboardList, note: StickyNote, countdown: Timer };
 const actions: Record<Kind, string> = { alert: '发送广播', banner: '发送横幅', board: '发布公告', note: '贴上便签', countdown: '开始倒计时' };
 
-// Text problems only disable sending; time problems are explained because the teacher cannot see them otherwise.
 export function draftCheck(kind: Kind, drafts: Drafts, now: number): { ok: boolean; hint: string } {
-  if (kind === 'alert') return { ok: validAlert(drafts.alert.body), hint: '' };
+  if (kind === 'alert') {
+    const body = drafts.alert.body;
+    return { ok: validAlert(body), hint: chars(body) > ALERT_LIMIT ? `全屏广播最多 ${ALERT_LIMIT} 字` : '' };
+  }
   if (kind === 'banner') return { ok: validBanner(drafts.banner.body), hint: '' };
   if (kind === 'board') {
     const b = drafts.board;

@@ -63,7 +63,7 @@ export const KINDS: { id: Kind; label: string }[] = [
   { id: 'note', label: '便签' },
   { id: 'countdown', label: '倒计时' },
 ];
-export const ALERT_LIMIT = 300;
+export const ALERT_LIMIT = 200;
 export const BANNER_LIMIT = 80;
 export const BOARD_ENTRIES = 12;
 export const BOARD_ENTRY_LIMIT = 300;
