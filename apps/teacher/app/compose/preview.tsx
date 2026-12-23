@@ -1,3 +1,4 @@
+import { Desktop } from './desktop';
 import bliss from './bliss.webp';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { EMOTIONS, VOICES, boardEntries, daysUntil, remaining, todayAt, type Kind } from '@/lib/domain';
@@ -61,6 +62,7 @@ export function DraftPreview({ kind, drafts, sender, now }: { kind: Kind; drafts
   return <>
     <div className="draft-frame" ref={frame}>
       <div key={kind} className="draft-scene" style={{ backgroundImage: `url(${bliss})` }}>
+        {(kind === 'banner' || kind === 'note' || (kind === 'countdown' && (days || !timer.fullscreen))) && <Desktop now={now} />}
         {kind === 'alert' && <div className="scene-alert" style={{ color: colors[emotion] }}>
           <div className="scene-author">{sender} 发布</div>
           {emoji && <div className="scene-emoji">{emoji}</div>}
