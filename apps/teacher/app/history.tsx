@@ -7,9 +7,9 @@ export const time = (value: string) => timeFormat.format(new Date(value));
 
 export function broadcastMeta(item: Broadcast): string {
   const emoji = EMOTIONS.find(e => e.id === item.emotion)?.emoji;
-  if (item.style === 'banner') return ['横幅', item.banner_position === 'bottom' ? '底部' : '顶部', emoji].filter(Boolean).join(' · ');
+  if (item.style === 'banner') return ['横幅', item.banner_position === 'bottom' ? '底部' : '顶部', emoji].filter(Boolean).join('　');
   const voice = VOICES.find(v => v.id === item.voice_type)?.name;
-  return [emoji || '无 emoji', item.repeat_count ? `播放 ${item.repeat_count} 遍` : '仅文字', voice, item.auto_close ? '自动关闭' : '手动关闭'].join(' · ');
+  return [emoji || '无 emoji', item.repeat_count ? `播放 ${item.repeat_count} 遍` : '仅文字', voice, item.auto_close ? '自动关闭' : '手动关闭'].join('　');
 }
 
 export function Receipts({ item, rooms, known, now }: { item: Broadcast; rooms: Classroom[]; known: boolean; now: number }) {

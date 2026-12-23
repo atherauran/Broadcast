@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Collapsible } from '@base-ui/react/collapsible';
 import { CalendarDays, Volume2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -12,10 +13,10 @@ export function Option({ label, children }: { label: string; children: ReactNode
   return <fieldset aria-label={label} className="option-field"><span className="option-label">{label}</span>{children}</fieldset>;
 }
 
-export function Choices<T extends string | number>({ legend, value, options, onChange, compact }: {
-  legend: string; value: T; options: { id: T; label: string }[]; onChange: (value: T) => void; compact?: boolean;
+export function Choices<T extends string | number>({ legend, value, options, onChange }: {
+  legend: string; value: T; options: { id: T; label: string }[]; onChange: (value: T) => void;
 }) {
-  return <Option label={legend}><div className={'choice-row' + (compact ? ' compact' : '')}>
+  return <Option label={legend}><div className="choice-row">
     {options.map(item => <button type="button" key={item.id} className={value === item.id ? 'active' : ''} aria-pressed={value === item.id}
       onClick={() => onChange(item.id)}>{item.label}</button>)}
   </div></Option>;
@@ -28,26 +29,36 @@ export function EmotionPicker({ value, onChange }: { value: Emotion; onChange: (
   </div></Option>;
 }
 
-export function VoicePicker({ value, onChange, onError }: { value: number; onChange: (value: number) => void; onError: (message: string) => void }) {
+export function VoicePicker({ open, value, onChange, onError }: { open: boolean; value: number; onChange: (value: number) => void; onError: (message: string) => void }) {
   const audio = useRef<HTMLAudioElement | null>(null);
-  useEffect(() => () => { audio.current?.pause(); }, []);
+  useEffect(() => () => {
+    audio.current?.pause();
+    audio.current = null;
+  }, [open]);
   async function preview(id: number) {
     onError('');
+    audio.current?.pause();
+    const player = new Audio(previewUrl(id));
+    audio.current = player;
     try {
-      audio.current?.pause();
-      const player = new Audio(previewUrl(id)); audio.current = player;
       await player.play();
-    } catch (e) { onError(e instanceof Error ? e.message : '试听失败'); }
+    } catch (e) {
+      if (audio.current === player) onError(e instanceof Error ? e.message : '试听失败');
+    }
   }
-  return <Option label="音色"><div className="voice-list">
-    {VOICES.map(voice => <div className={'voice-row ' + (value === voice.id ? 'selected' : '')} key={voice.id}>
-      <label aria-label={`${voice.name} ${voice.detail}`}>
-        <input type="radio" name="voice" checked={value === voice.id} onChange={() => onChange(voice.id)} />
-        <span><strong>{voice.name}</strong><small>{voice.detail}</small></span>
-      </label>
-      <Button type="button" variant="outline" className="preview-button" onClick={() => void preview(voice.id)}><Volume2 size={16} />试听</Button>
-    </div>)}
-  </div></Option>;
+  return <Collapsible.Root open={open}>
+    <Collapsible.Panel className="voice-panel" inert={!open}>
+      <Option label="音色"><div className="voice-list">
+        {VOICES.map(voice => <div className={'voice-row ' + (value === voice.id ? 'selected' : '')} key={voice.id}>
+          <label aria-label={`${voice.name} ${voice.detail}`}>
+            <input type="radio" name="voice" checked={value === voice.id} onChange={() => onChange(voice.id)} />
+            <span><strong>{voice.name}</strong><small>{voice.detail}</small></span>
+          </label>
+          <Button type="button" variant="outline" className="preview-button" onClick={() => void preview(voice.id)}><Volume2 size={16} />试听</Button>
+        </div>)}
+      </div></Option>
+    </Collapsible.Panel>
+  </Collapsible.Root>;
 }
 
 const HOURS = Array.from({ length: 24 }, (_, h) => pad(h));

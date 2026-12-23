@@ -17,10 +17,10 @@ export function SavedBoards({ boards, teacher, editing, now, ready, busy, onOpen
         <button type="button" className="screen-select" onClick={() => onOpen(board)}>
           <span className="screen-icon"><Icon size={18} /></span>
           <span className="screen-text">
-            <span className="screen-summary">{board.content.title} · {board.content.entries[0]}</span>
+            <span className="screen-summary">{board.content.title}　{board.content.entries[0]}</span>
             <span className="muted">
               {board.publish_at ? <span className="blue">{clockText(board.publish_at, now)} 发布</span> : '草稿'}
-              {' · '}{board.classrooms.length ? board.classrooms.toSorted().join('、') : '未选班级'} · {board.teacher_name}
+              {'　'}{board.classrooms.length ? board.classrooms.toSorted().join('、') : '未选班级'}　{board.teacher_name}
             </span>
           </span>
         </button>

@@ -52,23 +52,23 @@ it('signs every type with the teacher\'s own name unless changed', async () => {
   await type(host.querySelector<HTMLInputElement>('[aria-label="署名"]')!, ' ');
   expect(host.querySelector<HTMLInputElement>('[aria-label="署名"]')!.className).toContain('invalid');
 });
-it('keeps recipients across grades and applies select-all only to the visible grade', async () => {
+it('keeps recipients across grades and toggles each grade separately', async () => {
   expect(host.querySelector('.classrooms-section .section-heading [aria-label="选择年级"]')).not.toBeNull();
   const markedGrades = () => [...host.querySelectorAll('.grade-picker [data-has-selection]')].map(button => button.textContent);
   expect(markedGrades()).toEqual([]);
-  await click('全选');
+  await click('G8');
   await click('九年级');
   expect([...host.querySelectorAll('.class-number')].map(el => el.textContent)).toEqual(['9-1','9-2','9-3','9-4','9-5','9-6','9-7']);
   expect(host.querySelectorAll('.class-card.selected')).toHaveLength(0);
   expect(markedGrades()).toEqual(['八年级']);
-  await click('全选');
+  await click('G9');
   expect(host.querySelectorAll('.class-card.selected')).toHaveLength(7);
   expect(markedGrades()).toEqual(['八年级', '九年级']);
   expect(host.querySelector('.selected-count strong')?.textContent).toBe('13');
   expect(host.querySelector('.other-recipients')?.textContent).toContain('8-1');
   await click('八年级');
   expect(host.querySelectorAll('.class-card.selected')).toHaveLength(6);
-  await click('取消全选');
+  await click('G8');
   expect(markedGrades()).toEqual(['九年级']);
   expect(host.querySelectorAll('.class-card.selected')).toHaveLength(0);
   expect(host.querySelector('.selected-count strong')?.textContent).toBe('7');
@@ -87,16 +87,16 @@ it('keeps the file and recipients when switching grades, including hidden unboun
   const file = new File(['test'], '练习.pdf');
   Object.defineProperty(input, 'files', { value: [file] });
   await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
-  await click('全选');
+  await click('G8');
   await click('九年级');
   expect(host.querySelector('.grade-picker [data-has-selection]')?.textContent).toBe('八年级');
   expect(host.querySelector('.file-input-label')?.textContent).toContain(file.name);
   expect(host.querySelector('.other-recipients')?.textContent).toContain('8-1');
-  await click('全选');
+  await click('G9');
   await click('八年级');
   expect(host.querySelectorAll('.class-card.selected')).toHaveLength(6);
   expect(host.querySelector('.other-recipients')?.textContent).toContain('9-7');
-  await click('取消全选');
+  await click('G8');
   expect(host.querySelector('.file-upload .error')?.textContent).toContain('9-7');
   await click('清空全部');
   expect(host.querySelector('.file-upload .error')).toBeNull();
@@ -115,13 +115,29 @@ it('collects every blank before replacing the broadcast text', async () => {
   expect(host.querySelector('textarea')?.value).toBe('请张小明到二楼办公室');
   expect(document.querySelector('.blank-input')).toBeNull();
 });
+it('syncs repeat stops with the slider and remembers the voice through text-only mode', async () => {
+  const slider = host.querySelector<HTMLInputElement>('input[type="range"][aria-label="播报次数"]')!;
+  expect([slider.min, slider.max, slider.step, slider.value]).toEqual(['0', '3', '1', '1']);
+  const voices = () => host.querySelectorAll<HTMLInputElement>('input[name="voice"]');
+  await act(async () => voices()[1].click());
+  await click('仅文字');
+  expect(slider.value).toBe('0');
+  expect(slider.getAttribute('aria-valuetext')).toBe('仅文字');
+  expect(voices()).toHaveLength(0);
+  expect(host.textContent).not.toContain('试听');
+  await type(slider, '2');
+  expect(host.querySelector('.repeat-stops [aria-pressed="true"]')?.textContent).toBe('2 遍');
+  expect(voices()[1].checked).toBe(true);
+  await click('3 遍');
+  expect(slider.value).toBe('3');
+});
 it('picks the type first and shows only the options that apply', async () => {
   const radio = (label: string) => Array.from(host.querySelectorAll<HTMLButtonElement>('.kind-card')).find(b => b.textContent === label)!;
   expect(radio('全屏广播').getAttribute('aria-pressed')).toBe('true');
-  expect(Array.from(host.querySelectorAll('[aria-label="播报几遍"] button'), button => button.textContent)).toEqual(['0', '1', '2', '3']);
+  expect(host.querySelector('input[type="range"][aria-label="播报次数"]')).not.toBeNull();
   await act(async () => radio('横幅').click());
   expect(host.textContent).toContain('横幅内容'); expect(host.textContent).toContain('屏幕底部');
-  expect(host.textContent).not.toContain('播报几遍'); expect(host.textContent).not.toContain('试听');
+  expect(host.textContent).not.toContain('播报次数'); expect(host.textContent).not.toContain('试听');
   await act(async () => radio('公告板').click());
   expect(host.querySelector('[aria-label="结束日期"]')).not.toBeNull(); expect(host.textContent).not.toContain('定时显示');
   expect(host.textContent).not.toContain('试听');
@@ -217,9 +233,9 @@ it('lists scheduled notes with their start and copies ticked items to other clas
   await click('九年级', dialog);
   expect(dialog.querySelector('.grade-picker [data-has-selection]')?.textContent).toBe('八年级');
   expect(dialog.querySelector('.other-recipients')?.textContent).toContain('8-3、8-4');
-  await click('全选', dialog);
+  await click('G9', dialog);
   expect(dialog.querySelectorAll('.class-card.selected')).toHaveLength(7);
-  await click('取消全选', dialog);
+  await click('G9', dialog);
   await click('9-7', dialog);
   await click('八年级', dialog);
   expect(dialog.querySelectorAll('.class-card.selected')).toHaveLength(2);
@@ -420,4 +436,44 @@ it('lets an unclaimed director set a matching private password', async () => {
   await type(repeat, 'private-password');
   await act(async () => submit.click());
   expect(claim).toHaveBeenCalledWith('private-password');
+});
+
+it('updates the classroom preview without publishing and keeps uncertain recipients separate', async () => {
+  await click('G8');
+  expect(host.querySelector('.recipient-counts')?.textContent).toContain('6 待确认');
+  await click('戴好红领巾');
+  const scene = () => host.querySelector('.draft-scene')!;
+  expect(scene().textContent).toContain('戴好红领巾');
+  await type(host.querySelector<HTMLInputElement>('[aria-label="署名"]')!, '林老师');
+  expect(scene().textContent).toContain('林老师 发布');
+  await click('仅文字');
+  expect(host.querySelector('.preview-caption')?.textContent).toContain('仅显示文字');
+  await click('横幅');
+  await click('屏幕底部');
+  expect(scene().querySelector('.scene-banner.bottom')).not.toBeNull();
+  await click('公告板');
+  await click('清新');
+  await type(host.querySelector<HTMLInputElement>('[aria-label="第 1 条"]')!, '周五运动会');
+  expect(scene().querySelector('.theme-fresh')?.textContent).toContain('周五运动会');
+  await click('便签');
+  expect(scene().querySelector('.scene-note')).not.toBeNull();
+  await click('倒计时');
+  await click('按时长');
+  await click('全屏');
+  expect(scene().querySelector('.scene-timer.full')?.textContent).toContain('25:00');
+});
+
+it('toggles an entire hidden grade and completes a partial selection without duplicates', async () => {
+  const state = () => [...host.querySelectorAll('.grade-shortcuts button')].map(button => button.getAttribute('aria-pressed'));
+  await act(async () => host.querySelector<HTMLButtonElement>('.class-card')!.click());
+  expect(state()).toEqual(['mixed', 'false']);
+  await click('G9');
+  expect(state()).toEqual(['mixed', 'true']);
+  expect(host.querySelector('.class-number')?.textContent).toBe('8-1');
+  expect(host.querySelector('.selected-count strong')?.textContent).toBe('8');
+  await click('G8');
+  expect(host.querySelector('.selected-count strong')?.textContent).toBe('13');
+  await click('G9');
+  expect(state()).toEqual(['true', 'false']);
+  expect(host.querySelector('.selected-count strong')?.textContent).toBe('6');
 });

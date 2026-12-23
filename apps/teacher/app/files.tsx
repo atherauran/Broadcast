@@ -3,7 +3,7 @@ import { FileUp, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { Classroom } from '@/lib/domain';
 import { fileError, fileSize, fileStatus, type FileTransfer } from '@/lib/files';
-import { ClassPicker, gradeOf, type GradePickerProps } from './class-picker';
+import { ClassPicker, type GradePickerProps } from './class-picker';
 import { time } from './history';
 
 export function Files({ gradePicker, rooms, known, now, ready, busy, history, hasMore, onMore, onSend, onError }: {
@@ -14,10 +14,9 @@ export function Files({ gradePicker, rooms, known, now, ready, busy, history, ha
   const [selected, setSelected] = useState<string[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const visibleRooms = rooms.filter(room => gradeOf(room.id) === gradePicker.grade);
   const unbound = selected.filter(id => !rooms.find(room => room.id === id)?.device_id);
   return <>
-    <ClassPicker gradePicker={gradePicker} rooms={visibleRooms} known={known} now={now} selected={selected} setSelected={setSelected} />
+    <ClassPicker gradePicker={gradePicker} rooms={rooms} known={known} now={now} selected={selected} setSelected={setSelected} />
     <section className="section file-upload">
       <div className="section-heading"><h1>文件传输</h1></div>
       <p className="muted">将自动保存到教室电脑桌面，每次一个文件，最大 10 MB</p>

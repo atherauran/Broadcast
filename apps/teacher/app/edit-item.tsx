@@ -1,3 +1,4 @@
+import { SmoothCaret } from '@/components/ui/smooth-caret';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -58,8 +59,8 @@ export function EditItem({ item, now, ready, busy, onClose, onSave, onError }: {
           <Input className="title-input" aria-label="公告标题" placeholder="标题（默认为“公告”）" maxLength={30} value={title} onChange={e => setTitle(e.target.value)} />
           <EntryList entries={entries} onChange={setEntries} onError={onError} />
         </>}
-        {item.kind === 'note' && <Textarea className={`broadcast-input short note-${item.content.color}`} aria-label="便签内容" value={text}
-          onChange={e => setText(e.target.value)} />}
+        {item.kind === 'note' && <SmoothCaret><Textarea className={`broadcast-input short note-${item.content.color}`} aria-label="便签内容" value={text}
+          onChange={e => setText(e.target.value)} /></SmoothCaret>}
         {item.kind === 'countdown' && <Input className="title-input" aria-label="倒计时名称" placeholder="名称" maxLength={20} value={text}
           onChange={e => setText(e.target.value)} />}
         <div className="broadcast-options">

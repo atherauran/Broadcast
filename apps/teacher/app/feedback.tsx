@@ -1,3 +1,4 @@
+import { SmoothCaret } from '@/components/ui/smooth-caret';
 import { useState } from 'react';
 import { ChevronRight, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -39,8 +40,8 @@ export function FeedbackDialog({ items, maintainer, focus, onClose, onSubmit, on
         e.preventDefault();
         void run(() => onSubmit(kind!, body)).then(ok => { if (ok) { setBody(''); setKind(null); } });
       }}>
-        <Textarea className="broadcast-input short" aria-label="反馈内容" maxLength={1000} value={body} onChange={e => setBody(e.target.value)}
-          placeholder="写下遇到的问题或功能建议" />
+        <SmoothCaret><Textarea className="broadcast-input short" aria-label="反馈内容" maxLength={1000} value={body} onChange={e => setBody(e.target.value)}
+          placeholder="写下遇到的问题或功能建议" /></SmoothCaret>
         <div className="ticket-form-bottom">
           <div className="choice-row">
             {(Object.keys(FEEDBACK_KINDS) as FeedbackKind[]).map(k =>
@@ -70,7 +71,7 @@ function Ticket({ item, maintainer, busy, open, onToggle, run, onComment, onStat
   const comments = item.feedback_comments;
   return <article className="ticket">
     <button className="ticket-summary" aria-expanded={open} onClick={onToggle}>
-      <span className="ticket-meta"><span>{FEEDBACK_KINDS[item.kind]} · {item.teacher_name} · {time(item.created_at)}</span><Status status={item.status} /></span>
+      <span className="ticket-meta"><span>{FEEDBACK_KINDS[item.kind]}　{item.teacher_name}　{time(item.created_at)}</span><Status status={item.status} /></span>
       <span className={'ticket-body' + (open ? '' : ' clamped')}>{item.body}</span>
       {!open && comments.length > 0 && <span className="ticket-count">{comments.length} 条评论</span>}
     </button>
@@ -89,7 +90,7 @@ function Ticket({ item, maintainer, busy, open, onToggle, run, onComment, onStat
         e.preventDefault();
         void run(() => onComment(item.id, reply)).then(ok => { if (ok) setReply(''); });
       }}>
-        <Input aria-label="评论" placeholder="写评论" maxLength={500} value={reply} onChange={e => setReply(e.target.value)} />
+        <SmoothCaret><Input aria-label="评论" placeholder="写评论" maxLength={500} value={reply} onChange={e => setReply(e.target.value)} /></SmoothCaret>
         <Button className="action" variant="outline" type="submit" disabled={busy || !reply.trim()}>发送</Button>
       </form>
     </div>}
