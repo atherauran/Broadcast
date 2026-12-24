@@ -83,7 +83,7 @@ const confetti = [[6, 5, '#f472b6'], [20, 33, '#fb923c'], [34, 4, '#34d399'], [5
 const leaves = [[70, 30, 6, -35], [62, 34, 6, 25], [76, 22, 5, -70]] as const;
 
 // A small picture of each board background, echoing the decoration the classroom draws.
-export function ThemeArt({ theme }: { theme: BoardTheme }) {
+function ThemeArt({ theme }: { theme: BoardTheme }) {
   if (theme === 'plain') return null;
   return <svg className="theme-art" viewBox="0 0 80 38" preserveAspectRatio="xMidYMid slice" aria-hidden>
     {theme === 'festive' && <g stroke="#fde68a" strokeOpacity=".7" strokeLinecap="round">{burst(68, 10, 9)}{burst(9, 30, 7)}</g>}

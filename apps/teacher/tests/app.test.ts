@@ -454,13 +454,17 @@ it('updates the classroom preview without publishing and keeps uncertain recipie
   await click('公告板');
   await click('清新');
   await type(host.querySelector<HTMLInputElement>('[aria-label="第 1 条"]')!, '周五运动会');
-  expect(scene().querySelector('.theme-fresh')?.textContent).toContain('周五运动会');
+  expect(scene().querySelector('.board-window .theme-fresh .board-line')?.textContent).toContain('周五运动会');
+  expect(scene().querySelector('.board-block small')?.textContent).toBe('林老师 · 至 23:59');
+  await click('显示升旗按钮');
+  expect(scene().querySelector('.board-flag')?.textContent).toBe('升国旗');
   await click('便签');
   expect(scene().querySelector('.scene-note')).not.toBeNull();
   await click('倒计时');
   await click('按时长');
   await click('全屏');
-  expect(scene().querySelector('.scene-timer.full')?.textContent).toContain('25:00');
+  expect(scene().querySelector('.scene-timer.full strong')?.textContent).toBe('25:00');
+  expect(scene().querySelector('.scene-shrink')?.textContent).toBe('缩小');
 });
 
 it('toggles an entire hidden grade and completes a partial selection without duplicates', async () => {
