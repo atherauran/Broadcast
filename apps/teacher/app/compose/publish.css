@@ -3,7 +3,7 @@
 .publishing .status-notices { bottom: var(--bar-space); }
 .publishing .composer { min-width: 0; }
 .publishing .composer :is(input, textarea, button) { scroll-margin-bottom: var(--bar-space); }
-.publishing .composer .broadcast-input { min-height: 128px; font-size: 18px; background: white; }
+.publishing .composer .broadcast-input { min-height: 128px; font-size: 17px; background: white; }
 
 .publishing .composer .option-label { font-size: 15px; color: #536178; }
 .publishing .composer .template-chip { background: #f3f6fa; border-color: transparent; font-size: 14px; }
@@ -60,7 +60,7 @@
   .publish-inner .preview-trigger { display: none; }
   .publishing .composer .emotion-row button { flex: 1; justify-content: center; padding-inline: 6px; }
   .publishing .composer .emotion-row button span { min-width: 0; }
-  .publishing .composer .broadcast-input { min-height: 148px; font-size: 20px; }
+  .publishing .composer .broadcast-input { min-height: 148px; font-size: 19px; }
 }
 @media (max-width: 620px) {
   .publish-inner { gap: 12px; }
