@@ -1,4 +1,3 @@
-import { SmoothCaret } from '@/components/ui/smooth-caret';
 import { useState } from 'react';
 import { ChevronRight, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -40,8 +39,8 @@ export function FeedbackDialog({ items, maintainer, focus, onClose, onSubmit, on
         e.preventDefault();
         void run(() => onSubmit(kind!, body)).then(ok => { if (ok) { setBody(''); setKind(null); } });
       }}>
-        <SmoothCaret><Textarea className="broadcast-input short" aria-label="反馈内容" maxLength={1000} value={body} onChange={e => setBody(e.target.value)}
-          placeholder="写下遇到的问题或功能建议" /></SmoothCaret>
+        <Textarea className="broadcast-input short" aria-label="反馈内容" maxLength={1000} value={body} onChange={e => setBody(e.target.value)}
+          placeholder="写下遇到的问题或功能建议" />
         <div className="ticket-form-bottom">
           <div className="choice-row">
             {(Object.keys(FEEDBACK_KINDS) as FeedbackKind[]).map(k =>
@@ -90,7 +89,7 @@ function Ticket({ item, maintainer, busy, open, onToggle, run, onComment, onStat
         e.preventDefault();
         void run(() => onComment(item.id, reply)).then(ok => { if (ok) setReply(''); });
       }}>
-        <SmoothCaret><Input aria-label="评论" placeholder="写评论" maxLength={500} value={reply} onChange={e => setReply(e.target.value)} /></SmoothCaret>
+        <Input aria-label="评论" placeholder="写评论" maxLength={500} value={reply} onChange={e => setReply(e.target.value)} />
         <Button className="action" variant="outline" type="submit" disabled={busy || !reply.trim()}>发送</Button>
       </form>
     </div>}

@@ -1,6 +1,6 @@
 import { Desktop } from './desktop';
 import bliss from './bliss.webp';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { EMOTIONS, VOICES, boardEntries, daysUntil, remaining, todayAt, type Kind } from '@/lib/domain';
 import type { Drafts } from './drafts';
 import { ThemeArt } from './forms';
@@ -34,11 +34,6 @@ function Fit({ max, min, scale = 1, children }: { max: number; min: number; scal
   return <div className="fit-copy" ref={box}><div>{children}</div></div>;
 }
 
-function DurationDigits({ minutes, now }: { minutes: number; now: number }) {
-  const [start] = useState(now);
-  return Number.isFinite(minutes) ? remaining(minutes * 60000 - (now - start)) : '--:--';
-}
-
 export function DraftPreview({ kind, drafts, sender, now }: { kind: Kind; drafts: Drafts; sender: string; now: number }) {
   const frame = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -57,7 +52,7 @@ export function DraftPreview({ kind, drafts, sender, now }: { kind: Kind; drafts
   const days = timer.mode === 'days';
   const until = todayAt(now, timer.until);
   const digits = days ? (timer.date ? daysUntil(timer.date, now) + ' 天' : '— 天')
-    : timer.mode === 'duration' ? <DurationDigits key={timer.minutes} minutes={timer.minutes} now={now} />
+    : timer.mode === 'duration' ? (Number.isFinite(timer.minutes) ? remaining(timer.minutes * 60000) : '--:--')
     : Number.isFinite(until) ? remaining(until - now) : '--:--';
   return <>
     <div className="draft-frame" ref={frame}>

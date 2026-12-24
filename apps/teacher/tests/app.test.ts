@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { serverNow, syncClock } from '../lib/clock';
 import App from '../app/page';
 import { OnScreen } from '../app/on-screen';
 import { Devices } from '../app/devices';
@@ -115,26 +116,25 @@ it('collects every blank before replacing the broadcast text', async () => {
   expect(host.querySelector('textarea')?.value).toBe('请张小明到二楼办公室');
   expect(document.querySelector('.blank-input')).toBeNull();
 });
-it('syncs repeat stops with the slider and remembers the voice through text-only mode', async () => {
-  const slider = host.querySelector<HTMLInputElement>('input[type="range"][aria-label="播报次数"]')!;
-  expect([slider.min, slider.max, slider.step, slider.value]).toEqual(['0', '3', '1', '1']);
+it('remembers the voice through text-only mode', async () => {
+  const selected = () => host.querySelector('[aria-label="播报次数"] [aria-pressed="true"]')?.textContent;
+  expect(selected()).toBe('1 遍');
   const voices = () => host.querySelectorAll<HTMLInputElement>('input[name="voice"]');
   await act(async () => voices()[1].click());
   await click('仅文字');
-  expect(slider.value).toBe('0');
-  expect(slider.getAttribute('aria-valuetext')).toBe('仅文字');
+  expect(selected()).toBe('仅文字');
   expect(voices()).toHaveLength(0);
   expect(host.textContent).not.toContain('试听');
-  await type(slider, '2');
-  expect(host.querySelector('.repeat-stops [aria-pressed="true"]')?.textContent).toBe('2 遍');
+  await click('2 遍');
+  expect(selected()).toBe('2 遍');
   expect(voices()[1].checked).toBe(true);
   await click('3 遍');
-  expect(slider.value).toBe('3');
+  expect(selected()).toBe('3 遍');
 });
 it('picks the type first and shows only the options that apply', async () => {
   const radio = (label: string) => Array.from(host.querySelectorAll<HTMLButtonElement>('.kind-card')).find(b => b.textContent === label)!;
   expect(radio('全屏广播').getAttribute('aria-pressed')).toBe('true');
-  expect(host.querySelector('input[type="range"][aria-label="播报次数"]')).not.toBeNull();
+  expect([...host.querySelectorAll('[aria-label="播报次数"] button')].map(b => b.textContent)).toEqual(['仅文字', '1 遍', '2 遍', '3 遍']);
   await act(async () => radio('横幅').click());
   expect(host.textContent).toContain('横幅内容'); expect(host.textContent).toContain('屏幕底部');
   expect(host.textContent).not.toContain('播报次数'); expect(host.textContent).not.toContain('试听');
@@ -476,4 +476,17 @@ it('toggles an entire hidden grade and completes a partial selection without dup
   await click('G9');
   expect(state()).toEqual(['true', 'false']);
   expect(host.querySelector('.selected-count strong')?.textContent).toBe('6');
+});
+
+it('shows the full unsent duration in both previews even when enlarged later', async () => {
+  await click('倒计时');
+  await click('按时长');
+  const now = serverNow();
+  try {
+    await act(async () => syncClock(new Date(now + 5000).toISOString()));
+    await click('放大');
+    expect([...document.querySelectorAll('.scene-timer strong')].map(el => el.textContent)).toEqual(['25:00', '25:00']);
+  } finally {
+    await act(async () => syncClock(new Date(now).toISOString()));
+  }
 });

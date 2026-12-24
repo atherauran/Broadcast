@@ -13,10 +13,10 @@ export function Option({ label, children }: { label: string; children: ReactNode
   return <fieldset aria-label={label} className="option-field"><span className="option-label">{label}</span>{children}</fieldset>;
 }
 
-export function Choices<T extends string | number>({ legend, value, options, onChange }: {
-  legend: string; value: T; options: { id: T; label: string }[]; onChange: (value: T) => void;
+export function Choices<T extends string | number>({ legend, value, options, onChange, compact }: {
+  legend: string; value: T; options: { id: T; label: string }[]; onChange: (value: T) => void; compact?: boolean;
 }) {
-  return <Option label={legend}><div className="choice-row">
+  return <Option label={legend}><div className={'choice-row' + (compact ? ' compact' : '')}>
     {options.map(item => <button type="button" key={item.id} className={value === item.id ? 'active' : ''} aria-pressed={value === item.id}
       onClick={() => onChange(item.id)}>{item.label}</button>)}
   </div></Option>;

@@ -142,7 +142,8 @@ export default function App() {
     window.addEventListener('online', online); window.addEventListener('offline', offline);
     return () => { window.removeEventListener('online', online); window.removeEventListener('offline', offline); };
   }, []);
-  useEffect(() => { setTickRate(tab === 'screen' || (tab === 'send' && kind === 'countdown') ? 1000 : 5000); }, [tab, kind]);
+  const liveTimer = tab === 'screen' || (tab === 'send' && kind === 'countdown' && drafts.countdown.mode === 'until');
+  useEffect(() => { setTickRate(liveTimer ? 1000 : 5000); }, [liveTimer]);
   useEffect(() => { historyRef.current = history; }, [history]);
   const mergeHistory = useCallback((items: Broadcast[]) => setHistory(old => {
     const all = new Map(old.map(item => [item.id, item]));

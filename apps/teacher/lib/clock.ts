@@ -21,7 +21,6 @@ export function syncClock(server: string) {
   base = { server: Date.parse(server), local: performance.now() };
   emit(base.server);
 }
-/** Only the on-screen tab shows a countdown, so only it needs a per-second tick. */
 export function setTickRate(ms: number) { period = ms; if (listeners.size) start(); }
 
 function subscribe(listener: () => void) {
