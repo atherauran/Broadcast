@@ -62,7 +62,7 @@
   .publishing .composer .emotion-row button span { min-width: 0; }
   .publishing .composer .broadcast-input { min-height: 148px; font-size: 19px; }
 }
-@media (max-width: 620px) {
+@media (max-width: 600px) {
   .publish-inner { gap: 12px; }
   .publish-inner .action.primary { min-width: 0; padding: 0 12px; font-size: 15px; }
   .recipient-summary { flex-direction: column; align-items: flex-start; gap: 1px; font-size: 14px; justify-content: center; }
@@ -73,7 +73,7 @@
   .publish-bar { padding: 6px 12px var(--bottom-gap); }
   .preview-trigger { font-size: 14px; }
 }
-@media (max-width: 620px) and (display-mode: standalone) {
+@media (max-width: 600px) and (display-mode: standalone) {
   .publishing { --bottom-gap: max(4px, env(safe-area-inset-bottom)); }
 }
 @media (max-width: 360px) {
