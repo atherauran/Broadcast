@@ -66,7 +66,6 @@ it('keeps recipients across grades and toggles each grade separately', async () 
   expect(host.querySelectorAll('.class-card.selected')).toHaveLength(7);
   expect(markedGrades()).toEqual(['八年级', '九年级']);
   expect(host.querySelector('.selected-count strong')?.textContent).toBe('13');
-  expect(host.querySelector('.other-recipients')?.textContent).toContain('8-1');
   await click('八年级');
   expect(host.querySelectorAll('.class-card.selected')).toHaveLength(6);
   await click('G8');
@@ -77,10 +76,8 @@ it('keeps recipients across grades and toggles each grade separately', async () 
   await click('九年级');
   expect(host.querySelectorAll('.class-card.selected')).toHaveLength(7);
   expect(host.querySelector('.selected-count strong')?.textContent).toBe('8');
-  await click('清空全部');
-  expect(markedGrades()).toEqual([]);
-  expect(host.querySelectorAll('.class-card.selected')).toHaveLength(0);
-  expect(host.querySelector('.other-recipients')).toBeNull();
+  expect(host.textContent).not.toContain('另已选');
+  expect(host.textContent).not.toContain('清空全部');
 });
 it('keeps the file and recipients when switching grades, including hidden unbound rooms', async () => {
   await click('文件传输');
@@ -92,14 +89,12 @@ it('keeps the file and recipients when switching grades, including hidden unboun
   await click('九年级');
   expect(host.querySelector('.grade-picker [data-has-selection]')?.textContent).toBe('八年级');
   expect(host.querySelector('.file-input-label')?.textContent).toContain(file.name);
-  expect(host.querySelector('.other-recipients')?.textContent).toContain('8-1');
   await click('G9');
   await click('八年级');
   expect(host.querySelectorAll('.class-card.selected')).toHaveLength(6);
-  expect(host.querySelector('.other-recipients')?.textContent).toContain('9-7');
   await click('G8');
   expect(host.querySelector('.file-upload .error')?.textContent).toContain('9-7');
-  await click('清空全部');
+  await click('G9');
   expect(host.querySelector('.file-upload .error')).toBeNull();
   expect(input.files?.[0]).toBe(file);
 });
@@ -232,7 +227,6 @@ it('lists scheduled notes with their start and copies ticked items to other clas
   await click('8-4', dialog); await click('8-3', dialog);
   await click('九年级', dialog);
   expect(dialog.querySelector('.grade-picker [data-has-selection]')?.textContent).toBe('八年级');
-  expect(dialog.querySelector('.other-recipients')?.textContent).toContain('8-3、8-4');
   await click('G9', dialog);
   expect(dialog.querySelectorAll('.class-card.selected')).toHaveLength(7);
   await click('G9', dialog);

@@ -42,7 +42,6 @@ export function ClassSelection({ ids: available, selected, setSelected, gradePic
   gradePicker?: GradePickerProps; status?: (id: string) => React.ReactNode;
 }) {
   const ids = gradePicker ? available.filter(id => gradeOf(id) === gradePicker.grade) : available;
-  const other = selected.filter(id => !ids.includes(id));
   const toggle = (id: string) => setSelected(old => old.includes(id) ? old.filter(other => other !== id) : [...old, id]);
   return <section className="section classrooms-section">
     <div className="section-heading grade-heading">
@@ -63,16 +62,12 @@ export function ClassSelection({ ids: available, selected, setSelected, gradePic
         })}
       </fieldset>
     </div>
-    <div className="class-grid" data-grade={gradePicker?.grade}>{ids.map(id => {
+    <div className="class-grid">{ids.map(id => {
       const on = selected.includes(id);
       return <button key={id} className={'class-card ' + (on ? 'selected' : '')} aria-pressed={on} onClick={() => toggle(id)}>
         <span className="class-top"><span className="class-number">{id}</span><span className="selection-mark"><Check size={15} strokeWidth={3} /></span></span>
         {status?.(id)}
       </button>;
     })}</div>
-    {other.length > 0 && <div className="other-recipients">
-      <span>另已选 {other.toSorted().join('、')}</span>
-      <button type="button" onClick={() => setSelected(() => [])}>清空全部</button>
-    </div>}
   </section>;
 }

@@ -60,9 +60,6 @@ h2 { font-size: 18px; font-weight: 650; }
   .grade-heading h1 { width: 100%; font-size: 17px; }
   .grade-heading .choice-row button { font-size: 14px; padding-inline: 6px; }
 }
-.other-recipients { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 14px; color: #344158; }
-.other-recipients > span { text-wrap: balance; }
-.other-recipients button { flex: none; color: #225bd2; padding: 7px 0 7px 8px; }
 
 /* Classroom selection */
 .class-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -464,13 +461,11 @@ h2 { font-size: 18px; font-weight: 650; }
   .classrooms-section button, .publishing :is(.kind-card, .template-chip, .choice-row button) {
     transition: transform 140ms var(--settle), background-color 120ms, color 120ms, border-color 120ms, box-shadow 120ms;
   }
-  .classrooms-section button:enabled:active, .publishing :is(.kind-card, .template-chip, .choice-row button):enabled:active {
+  :is(.class-card, .grade-shortcuts button):enabled:active,
+  .publishing :is(.kind-card, .template-chip, .choice-row:not(.grade-picker) button):enabled:active {
     transform: scale(.975);
     transition-duration: 60ms;
   }
-  .class-grid[data-grade="8"] { --arrival: -6px; }
-  .class-grid[data-grade="9"] { --arrival: 6px; }
-  .class-grid[data-grade] .class-card { animation: grade-in 150ms var(--settle); }
   .selection-mark { transition: background-color 110ms, border-color 110ms; }
   .selection-mark svg { stroke-dasharray: 24; transition: stroke-dashoffset 150ms var(--settle), opacity 80ms; }
   .class-card:not(.selected) .selection-mark svg { stroke-dashoffset: 24; }
@@ -484,10 +479,6 @@ h2 { font-size: 18px; font-weight: 650; }
   @media (hover: hover) {
     .publish-inner .primary:enabled:hover svg { transform: translate(2px, -2px); }
   }
-}
-@keyframes grade-in {
-  from { opacity: .65; translate: var(--arrival) 0; }
-  to { opacity: 1; translate: 0 0; }
 }
 @keyframes count-in {
   from { opacity: .55; transform: translateY(3px); }
