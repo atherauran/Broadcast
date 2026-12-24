@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ClipboardPaste, Copy, FileCheck2, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { ArrowLeft, ClipboardPaste, Copy, FileCheck2, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { AnimatedCheck } from '@/components/ui/animated-check';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -73,7 +73,6 @@ function ImportSteps(props: Props & { done: () => void }) {
   return <>
     <DialogTitle className="ai-title"><Sparkles size={21} />{props.classroom} {subjects ? '课表' : '生日'} AI 辅助导入</DialogTitle>
     {!review ? <>
-      <div className="ai-privacy"><ShieldCheck size={18} /><p>请使用学校认可的 AI 助手，遮挡学号、联系方式等无关信息。若不方便分享资料，请用本机拍照识别。</p></div>
       <div className="ai-step">
         <div className="ai-step-heading"><h3>1　复制提示词</h3>
           <Button variant="outline" onClick={copyPrompt}>{copy === 'copied' ? <><AnimatedCheck />已复制</> : <><Copy />复制提示词</>}</Button>

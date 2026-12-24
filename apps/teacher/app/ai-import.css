@@ -1,11 +1,10 @@
-.import-tools, .import-status, .ai-title, .ai-step-heading, .ai-actions, .ai-privacy { display: flex; align-items: center; gap: 9px; }
+.import-tools, .import-status, .ai-title, .ai-step-heading, .ai-actions { display: flex; align-items: center; gap: 9px; }
 .import-tools { flex-wrap: wrap; margin: 14px 0; }
 .import-tools .action { padding-inline: 12px; }
 .ai-launch svg, .ai-title svg { color: #225bd2; }
 .ai-import[data-slot="dialog-content"] { max-width: min(580px, 100vw - 24px); max-height: 92dvh; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; padding: 22px; overflow-y: auto; overscroll-behavior: contain; }
 .ai-import .ai-title { font-size: 18px; font-weight: 650; line-height: 1.4; padding-right: 24px; }
-.ai-privacy { align-items: flex-start; background: #eef5ff; color: #234b83; padding: 12px; border-radius: 10px; }
-.ai-privacy svg, .import-status svg { flex: none; }
+.import-status svg { flex: none; }
 .ai-step { display: grid; gap: 7px; }
 .ai-step-heading { justify-content: space-between; }
 .ai-step h3, .ai-step label, .ai-review legend { font-weight: 650; font-size: 15px; }
