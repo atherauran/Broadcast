@@ -44,6 +44,7 @@ h2 { font-size: 18px; font-weight: 650; }
 .grade-heading .choice-row button { min-height: 36px; padding: 0 12px; font-size: 15px; border-radius: 8px; }
 .grade-picker button[data-has-selection] { position: relative; }
 .grade-picker button[data-has-selection]::after { content: ''; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: #2563eb; pointer-events: none; }
+.grade-heading > button { margin-left: auto; }
 .grade-shortcuts { display: flex; margin-left: auto; gap: 4px; }
 @media (max-width: 400px) {
   .grade-heading, .grade-heading .choice-row { gap: 6px; }
@@ -57,8 +58,8 @@ h2 { font-size: 18px; font-weight: 650; }
 .grade-shortcuts button:not([aria-pressed="false"]) { color: #225bd2; }
 .grade-shortcuts button:disabled { opacity: .5; }
 @media (max-width: 450px) {
-  .grade-heading h1 { width: 100%; font-size: 17px; }
-  .grade-heading .choice-row button { font-size: 14px; padding-inline: 6px; }
+  .classrooms-section .grade-heading h1 { width: 100%; font-size: 17px; }
+  .classrooms-section .grade-heading .choice-row button { font-size: 14px; padding-inline: 6px; }
 }
 
 /* Classroom selection */
