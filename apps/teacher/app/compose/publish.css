@@ -25,7 +25,16 @@
 .attention { color: #a04b05; }
 .recipient-list, .expanded-preview { max-height: 90dvh; overflow-y: auto; }
 .recipient-list { gap: 4px; }
-.recipient-list > div { display: grid; grid-template-columns: 1fr 2fr auto; align-items: center; border-top: 1px solid #edf0f5; padding: 4px 0; }
+.recipient-list > div { display: flex; align-items: center; gap: 8px; border-top: 1px solid #edf0f5; padding: 6px 0; }
+.recipient-list strong { min-width: 36px; font-size: 16px; }
+.recipient-list > div > span { margin-right: auto; }
+.recipient-list > div button { height: 40px; font-size: 15px; }
+.recipient-list .view-screen { background: #edf3ff; border-color: #aac6ff; color: #1f55bd; }
+.recipient-list .remove-room { background: #fff7f7; border-color: #efbaba; color: #ad2424; }
+@media (max-width: 360px) {
+  .recipient-list .view-screen svg { display: none; }
+  .recipient-list > div button { padding-inline: 8px; }
+}
 .expanded-preview { max-width: min(1120px, 100vw - 24px); }
 .enlarge, .preview-trigger { color: #225bd2; font-size: 15px; min-height: 36px; }
 @media (min-width: 960px) {

@@ -69,6 +69,7 @@ export default function App() {
   const [feedback, setFeedback] = useState<Feedback[] | null>(null);
   const [feedbackOpen, setFeedbackOpen] = useState<{ focus: string | null } | null>(null);
   const [seenMap, setSeenMap] = useState(readSeen);
+  const [previewRoom, setPreviewRoom] = useState('');
   const [tab, setTab] = useState<'send' | 'screen' | 'history' | 'files' | 'class' | 'devices' | 'previews'>('send');
   const [classroom, setClassroom] = useState(() => localStorage.getItem('broadcast-schedule-class') || '');
   const [classSection, setClassSection] = useState<'schedule' | 'birthdays'>('schedule');
@@ -576,7 +577,7 @@ export default function App() {
       <div className="brand"><span className="brand-icon"><Radio size={22} /></span><span>校园广播</span></div>
       {teacherName && <span className="teacher-chip" title={teacherName}>{teacherName}{myRoom && `（${myRoom.id} 班主任）`}</span>}
       <div className="header-actions">
-        {session && <Button variant="ghost" className="header-action" aria-label="屏幕预览" onClick={() => setTab('previews')}><Monitor size={20} /><span>监控</span></Button>}
+        {session && <Button variant="ghost" className="header-action" aria-label="屏幕预览" onClick={() => { setPreviewRoom(''); setTab('previews'); }}><Monitor size={20} /><span>监控</span></Button>}
         <Button variant="ghost" className="header-action" aria-label="设备管理" onClick={() => setTab('devices')}><Settings2 size={20} /><span>设备</span></Button>
         {session && <span className="feedback-anchor">
           <Button variant="ghost" className="header-action" aria-label="反馈" onClick={() => openFeedback()}><MessageSquareText size={19} /><span>反馈</span></Button>
@@ -622,6 +623,7 @@ export default function App() {
             await refreshRooms();
           })} />}</Clocked>}
         <Clocked>{now => <Compose gradePicker={gradePicker} kind={kind} setKind={setKind} rooms={allRooms} known={known} now={now} selected={selected} setSelected={setSelected}
+          onViewScreen={session ? id => { setPreviewRoom(id); setTab('previews'); } : undefined}
           drafts={drafts} patch={patch} ready={ready} busy={busy} onSubmit={submit} onError={setError}
           saved={kind === 'board' ? savedBoards(visibleDrafts, visibleOverview, now) : []} teacherName={teacherName} signAs={signAs ?? teacherName} setSignAs={setSignAs} onSaveDraft={saveDraft} onOpenSaved={openSaved} onDeleteSaved={deleteSaved} savedLoading={configured && (overviewLoaded !== userId || boardsLoaded !== userId)} />}</Clocked>
         <AlertDialog open={confirmLesson} onOpenChange={setConfirmLesson}>
@@ -708,7 +710,7 @@ export default function App() {
             setBirthdays(old => patchBirthdays(old, { classroom_id: classroom, students, teacher_name: teacherName, updated_at: new Date(now).toISOString() }));
           })} />}</Clocked>}
       </>}
-      {tab === 'previews' && <Previews key={userId} rooms={allRooms} onBack={() => setTab('send')} />}
+      {tab === 'previews' && <Previews key={userId} initialRoom={previewRoom} rooms={allRooms} onBack={() => setTab('send')} />}
       {tab === 'devices' && <Clocked>{now => <Devices rooms={allRooms} now={now} ready={ready} busy={busy} onBack={() => setTab('send')} onHideSchedule={hideSchedule}
         schedules={schedules} onMakeup={maintainer ? (scope, date, weekday) => run('makeup', async () => {
           const changes = await rpc<Record<string, Record<string, number>>>('set_makeup_scope', {

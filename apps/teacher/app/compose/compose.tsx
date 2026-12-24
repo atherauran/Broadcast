@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { ChevronUp, Expand, Eye, ClipboardList, Megaphone, PanelTop, Send, StickyNote, Timer } from 'lucide-react';
+import { ChevronUp, Expand, Eye, ClipboardList, Megaphone, Monitor, PanelTop, Send, StickyNote, Timer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { DraftPreview } from './preview';
@@ -34,9 +34,9 @@ export function draftCheck(kind: Kind, drafts: Drafts, now: number): { ok: boole
   return { ok: !hint && (c.mode !== 'days' || !!c.date) && Array.from(c.label.trim()).length <= 20, hint };
 }
 
-export function Compose({ gradePicker, kind, setKind, rooms, known, now, selected, setSelected, drafts, patch, ready, busy, onSubmit, onError,
+export function Compose({ gradePicker, onViewScreen, kind, setKind, rooms, known, now, selected, setSelected, drafts, patch, ready, busy, onSubmit, onError,
   saved, teacherName, signAs, setSignAs, onSaveDraft, onOpenSaved, onDeleteSaved, savedLoading = false }: {
-  gradePicker?: GradePickerProps;
+  gradePicker?: GradePickerProps; onViewScreen?: (id: string) => void;
   kind: Kind; setKind: (kind: Kind) => void; rooms: Classroom[]; known: boolean; now: number;
   selected: string[]; setSelected: (update: (old: string[]) => string[]) => void;
   drafts: Drafts; patch: Patch; ready: boolean; busy: string; onSubmit: () => void; onError: (message: string) => void;
@@ -102,7 +102,10 @@ export function Compose({ gradePicker, kind, setKind, rooms, known, now, selecte
             <DialogTitle>接收班级</DialogTitle>
             {recipients.map(({ id, status }) => <div key={id}>
               <strong>{id}</strong><span>{status}</span>
-              <Button variant="ghost" disabled={!!busy} aria-label={'移除 ' + id} onClick={() => setSelected(old => old.filter(value => value !== id))}>移除</Button>
+              {onViewScreen && <Button variant="outline" className="view-screen" aria-label={`查看 ${id} 屏幕`} onClick={() => onViewScreen(id)}>
+                <Monitor />查看屏幕
+              </Button>}
+              <Button variant="outline" className="remove-room" disabled={!!busy} aria-label={'移除 ' + id} onClick={() => setSelected(old => old.filter(value => value !== id))}>移除</Button>
             </div>)}
           </DialogContent>
         </Dialog> : <span className="recipient-empty">请选择接收班级</span>}
