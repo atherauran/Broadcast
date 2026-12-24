@@ -44,9 +44,10 @@ export function Files({ gradePicker, rooms, known, now, ready, busy, history, ha
         <h3>{item.filename}</h3>
         <div className="receipts">{item.deliveries.map(delivery => {
           const status = fileStatus(delivery, item, now);
+          const detail = delivery.error || (delivery.saved_name !== item.filename && delivery.saved_name);
           return <div className="receipt-row file-receipt" key={delivery.id}>
             <span className="receipt-class">{delivery.classroom_id}</span><span className={'receipt-state ' + status.tone}>{status.label}</span>
-            {(delivery.error || delivery.saved_name) && <span className="muted file-saved-name">{delivery.error || delivery.saved_name}</span>}
+            {detail && <span className="muted file-saved-name">{detail}</span>}
           </div>;
         })}</div>
       </article>)}
