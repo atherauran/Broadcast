@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { DAY_PERIODS, DUTY_LIMIT, SCHOOL_DAYS, clockText, dutyRows, emptyWeek, moveEntry, type Duty, type Schedule, type Subject, type Timetable } from '@/lib/domain';
 import { scheduleFromLines } from '@/lib/import';
+import { AiImport } from './ai-import';
 import { PhotoImport } from './photo-import';
 
 // Monday to Friday open on their own day; a weekend opens on Monday.
@@ -87,6 +88,10 @@ export function ScheduleEditor({ classroom, schedules, subjects, drafts, setDraf
         <h2>{classroom} 课表/值日</h2>
         <span className="muted">{saved ? `${saved.teacher_name} 于 ${clockText(saved.updated_at, now)} 更新` : '尚未设置'}</span>
       </div>
+      <div className="import-tools">
+        <PhotoImport disabled={!!busy} onError={onError} onLines={lines => { try { imported(lines); } catch (e) { onError((e as Error).message); } }} />
+        <AiImport key={classroom} classroom={classroom} disabled={!!busy} subjects={subjects} onApply={days => change({ days: week.map((current, index) => days.find(d => d.index === index)?.lessons ?? current) })} />
+      </div>
       <div className="day-tabs" aria-label="星期">{SCHOOL_DAYS.map((label, at) => <button type="button" key={label} className={at === day ? 'active' : ''}
         aria-pressed={at === day} onClick={() => setDay(at)}>{label}<small>{lessonCount(week[at]) ? `${lessonCount(week[at])} 节` : '空'}</small></button>)}</div>
       <ol className="entry-list period-list" ref={list}>{periods.map((id, index) => <li key={index} className="entry-row">
@@ -128,7 +133,6 @@ export function ScheduleEditor({ classroom, schedules, subjects, drafts, setDraf
       <div className="composer-bottom">
         <span />
         <div className="send-actions">
-          <PhotoImport disabled={!!busy} onError={onError} onLines={lines => { try { imported(lines); } catch (e) { onError((e as Error).message); } }} />
           <Button className="action primary" disabled={!ready || !!busy || !dirty || !valid} onClick={() => void save()}>
             {busy === 'schedule' ? '保存中…' : `保存 ${classroom} 课表/值日`}
           </Button>

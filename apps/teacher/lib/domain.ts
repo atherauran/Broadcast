@@ -325,7 +325,7 @@ export interface BirthdayList { classroom_id: string; students: Birthday[]; teac
 export const BIRTHDAY_LIMIT = 80;
 export const monthDays = (month: number) => new Date(2000, month, 0).getDate();
 // "1/2", "1-2", "1.2", "1月2日" or a full date such as "2013/1/2" as "01-02"; empty when it is not a real day.
-function monthDay(text: string): string {
+export function monthDay(text: string): string {
   const found = /^(?:\d{4}[/.-])?(\d{1,2})[/.\-月](\d{1,2})日?$/.exec(text.trim());
   if (!found) return '';
   const [month, day] = [+found[1], +found[2]];

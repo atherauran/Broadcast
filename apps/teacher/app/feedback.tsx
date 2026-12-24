@@ -70,7 +70,7 @@ function Ticket({ item, maintainer, busy, open, onToggle, run, onComment, onStat
   const comments = item.feedback_comments;
   return <article className="ticket">
     <button className="ticket-summary" aria-expanded={open} onClick={onToggle}>
-      <span className="ticket-meta"><span>{FEEDBACK_KINDS[item.kind]} · {item.teacher_name} · {time(item.created_at)}</span><Status status={item.status} /></span>
+      <span className="ticket-meta"><span>{FEEDBACK_KINDS[item.kind]}　{item.teacher_name}　{time(item.created_at)}</span><Status status={item.status} /></span>
       <span className={'ticket-body' + (open ? '' : ' clamped')}>{item.body}</span>
       {!open && comments.length > 0 && <span className="ticket-count">{comments.length} 条评论</span>}
     </button>

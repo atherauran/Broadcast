@@ -11,8 +11,8 @@ const format = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
 });
 
-export function Previews({ rooms, onBack }: { rooms: Classroom[]; onBack: () => void }) {
-  const [selected, setSelected] = useState('');
+export function Previews({ rooms, initialRoom = '', onBack }: { rooms: Classroom[]; initialRoom?: string; onBack: () => void }) {
+  const [selected, setSelected] = useState(initialRoom);
   const room = rooms.find(room => room.id === selected);
 
   return <section className="section devices-panel preview-page">

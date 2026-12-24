@@ -1,0 +1,1 @@
+[Bliss](https://github.com/bartekl1/windows-ui-assets/blob/main/Wallpapers/Windows%20XP/Desktop/Bliss.bmp), the Windows XP wallpaper photographed by Charles O’Rear, is bundled as a WebP for the draft preview. This third-party image is excluded from the repository’s MIT license.

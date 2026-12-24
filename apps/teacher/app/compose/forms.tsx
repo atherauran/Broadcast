@@ -19,6 +19,8 @@ function Heading({ title, hint, length, limit, extra, action }: {
   </div>;
 }
 
+const repeatOptions = Array.from({ length: MAX_ALERT_REPEATS + 1 }, (_, id) => ({ id, label: id ? `${id} 遍` : '仅文字' }));
+
 export function AlertForm({ draft, onChange, onError }: { draft: AlertDraft; onChange: (change: Partial<AlertDraft>) => void; onError: (message: string) => void }) {
   const [template, setTemplate] = useState('');
   const [blanks, setBlanks] = useState<string[]>([]);
@@ -36,13 +38,12 @@ export function AlertForm({ draft, onChange, onError }: { draft: AlertDraft; onC
       {TEMPLATES.map(item => <button type="button" key={item.text} className="template-chip" onClick={() => pickTemplate(item.text)}>{item.label}</button>)}
     </div>
     <div className="broadcast-options">
-      <Choices legend="播报几遍" compact value={draft.repeatCount} options={Array.from({ length: MAX_ALERT_REPEATS + 1 }, (_, id) => ({ id, label: String(id) }))}
-        onChange={repeatCount => onChange({ repeatCount })} />
+      <Choices legend="播报次数" compact value={draft.repeatCount} options={repeatOptions} onChange={repeatCount => onChange({ repeatCount })} />
       <Choices legend="完成后" value={draft.autoClose ? 'auto' : 'manual'} options={[{ id: 'auto', label: '自动关闭' }, { id: 'manual', label: '保留，手动关闭' }]}
         onChange={value => onChange({ autoClose: value === 'auto' })} />
       <EmotionPicker value={draft.emotion} onChange={emotion => onChange({ emotion })} />
-      <VoicePicker value={draft.voiceType} onChange={voiceType => onChange({ voiceType })} onError={onError} />
     </div>
+    <VoicePicker open={draft.repeatCount > 0} value={draft.voiceType} onChange={voiceType => onChange({ voiceType })} onError={onError} />
     <Dialog open={filling} onOpenChange={setFilling}>
       <DialogContent className="template-card" showCloseButton={false} initialFocus={firstBlank}><DialogTitle>补全模版</DialogTitle>
         <form className="template-form" onSubmit={e => { e.preventDefault(); onChange({ body: fillTemplate(template, blanks) }); setFilling(false); }}>

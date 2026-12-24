@@ -26,7 +26,7 @@ function CopyItems({ initialGrade, classes, count, busy, ready, onClose, onCopy 
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
     <DialogContent className="template-card" showCloseButton={false}>
       <DialogTitle>复制 {count} 项到</DialogTitle>
-      <ClassSelection ids={classes.filter(id => gradeOf(id) === grade)} selected={targets} setSelected={setTargets}
+      <ClassSelection ids={classes} selected={targets} setSelected={setTargets}
         gradePicker={{ grade, busy, onChange: setGrade }} />
       <div className="confirm-actions">
         <DialogClose className="action" render={<Button variant="outline" />}>取消</DialogClose>
@@ -90,8 +90,8 @@ export function OnScreen({ gradePicker, items, rooms, classes, known, now, ready
               <span className={'screen-icon ' + (item.kind === 'note' ? 'note-' + item.content.color : '')}><Icon size={18} /></span>
               <span className="screen-text">
                 <span className="screen-summary">{summary(item, now)}</span>
-                <span className="muted">{kindLabel[item.kind]} · {item.teacher_name} · {upcoming(item, now) &&
-                  <span className="blue">{clockText(item.starts_at, now)} 发布 · </span>}至 {clockText(item.ends_at, now)}</span>
+                <span className="muted">{kindLabel[item.kind]}　{item.teacher_name}　{upcoming(item, now) &&
+                  <span className="blue">{clockText(item.starts_at, now)} 发布　</span>}至 {clockText(item.ends_at, now)}</span>
               </span>
             </button>
             {siblings.length > 1 && <button type="button" className="screen-siblings" aria-pressed={allSiblings} onClick={() => toggle(siblings, !allSiblings)}>

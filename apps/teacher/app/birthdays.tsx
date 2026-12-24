@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { BIRTHDAY_LIMIT, clockText, monthDays, pad, pastedBirthdays, type Birthday, type BirthdayList } from '@/lib/domain';
 import { birthdaysFromLines } from '@/lib/import';
+import { AiImport } from './ai-import';
 import { PhotoImport } from './photo-import';
 
 // A row as typed: month and day are free text until saved.
@@ -55,6 +56,13 @@ export function BirthdayEditor({ classroom, lists, drafts, setDrafts, now, ready
       <div className="section-heading"><div className="heading-title"><h2>{classroom} 学生生日</h2><span className="heading-hint">可粘贴 Excel 或拍照识别</span></div>
         <span className="character-count">{students.length} / {BIRTHDAY_LIMIT}</span></div>
       <p className="muted birthday-updated">{saved ? `${saved.teacher_name} 于 ${clockText(saved.updated_at, now)} 更新` : '尚未设置'}</p>
+      <div className="import-tools">
+        <PhotoImport disabled={!!busy} onError={onError} onLines={lines => {
+          const rows = birthdaysFromLines(lines).slice(0, BIRTHDAY_LIMIT);
+          if (rows.length) edit(shown(rows)); else onError('没有识别出生日，请拍清楚包含姓名和出生日期的表格');
+        }} />
+        <AiImport key={classroom} classroom={classroom} disabled={!!busy} onApply={rows => edit(shown(rows))} />
+      </div>
       <ol className="entry-list birthday-list">{students.map((student, index) => <li key={index} className="entry-row">
           <span className="entry-number">{index + 1}</span>
           <Input aria-label={`第 ${index + 1} 位姓名`} placeholder="姓名" maxLength={40} value={student.name}
@@ -73,10 +81,6 @@ export function BirthdayEditor({ classroom, lists, drafts, setDrafts, now, ready
       <div className="composer-bottom">
         <span />
         <div className="send-actions">
-          <PhotoImport disabled={!!busy} onError={onError} onLines={lines => {
-            const rows = birthdaysFromLines(lines).slice(0, BIRTHDAY_LIMIT);
-            if (rows.length) edit(shown(rows)); else onError('没有识别出生日，请拍清楚包含姓名和出生日期的表格');
-          }} />
           <Button className="action primary" disabled={!ready || !!busy || !dirty || !valid} onClick={() => void save()}>
             {busy === 'birthdays' ? '保存中…' : `保存 ${classroom} 生日`}
           </Button>
